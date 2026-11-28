@@ -201,7 +201,14 @@ func (db *DB) ClaimNext() (Job, bool, error) {
 	if len(jobs) == 0 {
 		return Job{}, false, nil
 	}
-	return jobs[0], true, nil
+	// pid -1 is the claim token. Another claim skips this row, and a worker
+	// that dies before the real pid is stored requeues it.
+	job := jobs[0]
+	if err := db.SetPID(job.ID, -1); err != nil {
+		return Job{}, false, err
+	}
+	job.PID = -1
+	return job, true, nil
 }
 
 func (db *DB) RequeueDead() error {

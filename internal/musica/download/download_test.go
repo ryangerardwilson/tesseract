@@ -180,3 +180,101 @@ func fakeDownloader(t *testing.T, root string, linger bool) string {
 	}
 	return path
 }
+
+func TestWorkerFinishesEveryQueuedDownload(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("MUSICA_DB", filepath.Join(root, "musica.sqlite"))
+	t.Setenv("MUSICA_NO_SPAWN", "1")
+	t.Setenv("MUSICA_YTDLP", fakeDownloader(t, root, false))
+
+	dest := filepath.Join(root, "cassette")
+	if _, err := Enqueue(dest, "First", "https://youtu.be/a"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Enqueue(dest, "Second", "https://youtu.be/b"); err != nil {
+		t.Fatal(err)
+	}
+	if err := RunWorker(); err != nil {
+		t.Fatal(err)
+	}
+	jobs, err := List()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(jobs) != 2 || jobs[0].Status != "done" || jobs[1].Status != "done" {
+		t.Fatalf("jobs = %+v", jobs)
+	}
+}
+
+func TestNextDownloadStartsWhileOneIsRunning(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("MUSICA_DB", filepath.Join(root, "musica.sqlite"))
+	t.Setenv("MUSICA_NO_SPAWN", "1")
+	t.Setenv("MUSICA_YTDLP", fakeDownloader(t, root, true))
+
+	dest := filepath.Join(root, "cassette")
+	first, err := Enqueue(dest, "First", "https://youtu.be/first")
+	if err != nil {
+		t.Fatal(err)
+	}
+	finished := make(chan error, 1)
+	go func() { finished <- RunWorker() }()
+	waitForDownload(t, first.ID, func(job store.Job) bool {
+		return job.Status == "running" && job.PID > 0
+	})
+	second, err := Enqueue(dest, "Second", "https://youtu.be/second")
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitForDownload(t, second.ID, func(job store.Job) bool {
+		return job.Status == "running" && job.PID > 0
+	})
+	if err := Cancel(first.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := Cancel(second.ID); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-finished:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("worker did not finish")
+	}
+}
+
+func waitForDownload(t *testing.T, id string, ready func(store.Job) bool) {
+	t.Helper()
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		jobs, err := List()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, job := range jobs {
+			if job.ID == id && ready(job) {
+				return
+			}
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Fatalf("download %s did not become ready", id)
+}
+
+func TestYouTubeDownloadUsesAudio(t *testing.T) {
+	cmd := ytdlpCommand("/tmp/song.mp3", "https://youtu.be/example")
+	if !hasArgPair(cmd.Args, "-f", "bestaudio/best") {
+		t.Fatalf("args = %#v", cmd.Args)
+	}
+}
+
+func hasArgPair(args []string, name, value string) bool {
+	for i := 0; i < len(args)-1; i++ {
+		if args[i] == name && args[i+1] == value {
+			return true
+		}
+	}
+	return false
+}

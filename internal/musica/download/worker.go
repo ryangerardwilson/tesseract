@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -195,15 +196,69 @@ func RunWorker() error {
 	if err := requeue(db); err != nil {
 		return err
 	}
+	return drain(db)
+}
+
+// drain starts every queued download while earlier ones are still running.
+// The worker exits when a claim finds nothing and nothing is in flight.
+func drain(db *store.DB) error {
+	var active atomic.Int32
+	var wg sync.WaitGroup
+	wake := make(chan struct{}, 1)
 	for {
-		job, ok, err := claimNext(db)
+		started, err := startQueued(db, &active, &wg, wake)
 		if err != nil {
+			if store.IsBusy(err) {
+				waitWake(wake, 200*time.Millisecond)
+				continue
+			}
+			wg.Wait()
 			return err
 		}
-		if !ok {
+		if started {
+			continue
+		}
+		if active.Load() == 0 {
+			wg.Wait()
 			return nil
 		}
-		runJob(db, job)
+		waitWake(wake, 400*time.Millisecond)
+	}
+}
+
+func startQueued(db *store.DB, active *atomic.Int32, wg *sync.WaitGroup, wake chan struct{}) (bool, error) {
+	job, ok, err := claimNext(db)
+	if err != nil || !ok {
+		return false, err
+	}
+	active.Add(1)
+	wg.Add(1)
+	go runQueued(db, job, active, wg, wake)
+	return true, nil
+}
+
+func runQueued(db *store.DB, job store.Job, active *atomic.Int32, wg *sync.WaitGroup, wake chan struct{}) {
+	// Done runs before the count drops, and the wake runs after, so the
+	// worker can wait for the last job without missing its signal.
+	defer poke(wake)
+	defer active.Add(-1)
+	defer wg.Done()
+	runJob(db, job)
+}
+
+func poke(wake chan struct{}) {
+	select {
+	case wake <- struct{}{}:
+	default:
+	}
+}
+
+func waitWake(wake chan struct{}, d time.Duration) {
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-wake:
+	case <-timer.C:
 	}
 }
 
@@ -330,6 +385,7 @@ func ytdlpCommand(target, rawURL string) *exec.Cmd {
 		bin,
 		"--newline",
 		"--no-playlist",
+		"-f", "bestaudio/best",
 		"-x",
 		"--audio-format", "mp3",
 		"--audio-quality", "0",
