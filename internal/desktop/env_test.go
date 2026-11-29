@@ -15,12 +15,21 @@ state="$HOME/.local/state/omarchy/current"
 mkdir -p "$state"
 echo "${TESSERACT_DESKTOP_APPLYING:-}|$*" >>"$STUB/omarchy.log"
 [[ -e $XDG_RUNTIME_DIR/tesseract-desktop/applying ]] && echo "$*" >>"$STUB/locked.log"
+# hooks runs the installed hooks of a type, as omarchy-hook does.
+hooks() {
+  local hook
+  for hook in "$HOME/.config/omarchy/hooks/$1.d/"*; do
+    [[ -f $hook ]] && bash "$hook" "$2"
+  done
+  return 0
+}
 fail="$STUB/fail-$1-$2"
 if [[ -f $fail ]]; then cat "$fail"; exit 1; fi
 case "$1 $2" in
 "theme set")
   echo "$3" | tr '[:upper:]' '[:lower:]' | tr ' ' '-' >"$state/theme.name"
-  [[ ! -f $STUB/theme-background ]] || ln -nsf "$STUB/theme-background" "$state/background" ;;
+  [[ ! -f $STUB/theme-background ]] || ln -nsf "$STUB/theme-background" "$state/background"
+  hooks theme-set "$3" ;;
 "theme dir")
   if [[ -d $HOME/.config/omarchy/themes/$3 ]]; then echo "$HOME/.config/omarchy/themes/$3"; else echo "$STUB/omarchy-default/themes/$3"; fi ;;
 "theme install")
@@ -37,7 +46,8 @@ case "$1 $2" in
   cat "$STUB/fonts" 2>/dev/null ;;
 "font set")
   grep -Fxqi -- "$3" "$STUB/fonts" 2>/dev/null || { echo "Font '$3' not found."; exit 1; }
-  echo "$3" >"$STUB/font" ;;
+  echo "$3" >"$STUB/font"
+  hooks font-set "$3" ;;
 "plugin list")
   cat "$STUB/plugins.json" 2>/dev/null || echo '[]' ;;
 "hook install")

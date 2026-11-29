@@ -90,7 +90,8 @@ features:
   tesseract unregister bind "SUPER + E"
   tesseract unregister layer widget-chrome
 
-  make the machine match the desktop record
+  make the machine match the desktop record, and install the Omarchy post-update,
+  theme-set, and font-set hooks that run it again after an update or a menu change
   # apply desktop
   tesseract apply desktop
 

@@ -1,0 +1,20 @@
+#!/bin/bash
+# Installed by tesseract apply desktop as an Omarchy post-update, theme-set,
+# and font-set hook. The tesseract desktop record is the source of truth, so
+# this runs tesseract apply desktop: after an update the machine is put back
+# to the record, and a theme or font picked in Omarchy's menu is set back to
+# its row. Change the look with tesseract set instead.
+
+# tesseract's own Omarchy children carry TESSERACT_DESKTOP_APPLYING, and apply
+# holds the applying lock while it runs. Either means this write is tesseract's.
+[[ -n ${TESSERACT_DESKTOP_APPLYING:-} ]] && exit 0
+if [[ -n ${XDG_RUNTIME_DIR:-} ]]; then
+  lock="$XDG_RUNTIME_DIR/tesseract-desktop/applying"
+else
+  lock="/dev/shm/tesseract-desktop-$(id -u)/applying"
+fi
+[[ -e $lock ]] && exit 0
+
+tesseract=$(command -v tesseract || echo "$HOME/.local/bin/tesseract")
+[[ -x $tesseract ]] || exit 0
+exec "$tesseract" apply desktop

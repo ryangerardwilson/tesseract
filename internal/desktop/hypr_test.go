@@ -132,7 +132,7 @@ func TestApplyHoldsTheLockAndReleasesIt(t *testing.T) {
 
 	env.mustRun("apply", "desktop")
 
-	if got := env.log("locked"); len(got) != 1 || got[0] != "restart hyprctl" {
+	if got := env.log("locked"); !containsLine(got, "restart hyprctl") {
 		t.Fatalf("omarchy calls under the lock = %q", got)
 	}
 	if _, err := os.Stat(LockPath()); !os.IsNotExist(err) {

@@ -7,12 +7,14 @@ import (
 	"testing"
 )
 
-// omarchyCalls is the omarchy log without the read-only queries.
+// omarchyCalls is the omarchy log without the read-only queries and the
+// hook installs.
 func (e *testEnv) omarchyCalls() []string {
 	var calls []string
 	for _, line := range e.log("omarchy") {
 		if strings.Contains(line, "|font current") || strings.Contains(line, "|font list") ||
-			strings.Contains(line, "|theme dir ") || strings.Contains(line, "|plugin list") {
+			strings.Contains(line, "|theme dir ") || strings.Contains(line, "|plugin list") ||
+			strings.Contains(line, "|hook install ") {
 			continue
 		}
 		calls = append(calls, line)

@@ -75,6 +75,7 @@ type step struct {
 // Theme comes before background: omarchy theme set picks the theme's own
 // background, and the recorded one goes back on top.
 var applySteps = []step{
+	{name: "hooks", run: installHooks},
 	{name: "theme", run: applyTheme},
 	{name: "font", run: applyFont},
 	{name: "background", run: applyBackground},
