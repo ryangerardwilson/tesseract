@@ -3,19 +3,18 @@
 ## Purpose
 
 Define the public tesseract command: a tmux session browser whose snapshots persist through nebula.
-
 ## Requirements
-
 ### Requirement: Session snapshots persist through nebula
 
-Tesseract SHALL store session snapshots by invoking nebula's `sql` command against the database `tesseract`. It MUST NOT open that database file itself.
+Tesseract SHALL store session snapshots in a sqlite file it owns, `$XDG_RUNTIME_DIR/tesseract/tesseract.sqlite`, and SHALL back that file up through nebula's `s3` command to `s3://backups/tesseract.sqlite` after a snapshot that saves at least one session. It MUST NOT call nebula's `sql` command. A missing local file SHALL be fetched from s3 before it is opened. The shared code lives in `internal/appdb`.
 
 #### Scenario: A snapshot is written
 
-- **GIVEN** the `sql` command from nebula is on `PATH`
+- **GIVEN** `s3` from nebula is on `PATH`
 - **WHEN** tesseract saves a session snapshot
-- **THEN** it MUST send that state through `sql`
-- **AND** it MUST NOT write the sqlite file directly
+- **THEN** it MUST write the sqlite file `tesseract.sqlite` under the runtime directory
+- **AND** it MUST put that file to `s3://backups/tesseract.sqlite`
+- **AND** it MUST NOT call `sql`
 
 ### Requirement: km is the tesseract binary
 
@@ -43,3 +42,4 @@ The public command `musica` SHALL invoke the tesseract binary for the player. `t
 - **WHEN** the player command runs
 - **THEN** it MUST run from the tesseract binary
 - **AND** `github.com/ryangerardwilson/tesseract/player` MUST be the public `Run` package
+

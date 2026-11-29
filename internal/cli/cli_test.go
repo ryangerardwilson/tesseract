@@ -125,3 +125,59 @@ func TestRunKMHelpDoesNotPrepareTmux(t *testing.T) {
 		t.Fatalf("help missing keyd command:\n%s", out.String())
 	}
 }
+
+// desktopEnv points every path a desktop command reads into a temporary
+// directory, with stub omarchy, hyprctl, s3, and tmux first on PATH. It
+// returns the stub directory, where each stub logs its calls.
+func desktopEnv(t *testing.T) string {
+	t.Helper()
+	root := t.TempDir()
+	bin := filepath.Join(root, "bin")
+	if err := os.MkdirAll(bin, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"omarchy", "hyprctl", "s3", "tmux"} {
+		script := "#!/bin/bash\necho \"$*\" >>\"" + filepath.Join(root, name+".log") + "\"\nexit 0\n"
+		if err := os.WriteFile(filepath.Join(bin, name), []byte(script), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("HOME", filepath.Join(root, "home"))
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(root, "home", ".config"))
+	t.Setenv("XDG_RUNTIME_DIR", filepath.Join(root, "run"))
+	t.Setenv("PATH", bin+":/usr/bin:/bin")
+	t.Setenv("SQLX_ROOT", "")
+	t.Setenv("SQLX_RUNTIME", "")
+	return root
+}
+
+func TestRunListDesktopDoesNotTouchTmux(t *testing.T) {
+	root := desktopEnv(t)
+	var out bytes.Buffer
+	var errOut bytes.Buffer
+
+	code := Run([]string{"list", "desktop"}, tmux.NewAPI(map[string]string{"HOME": os.Getenv("HOME"), "PATH": os.Getenv("PATH")}), &out, &errOut)
+
+	if code != 0 {
+		t.Fatalf("unexpected code: %d stderr=%s", code, errOut.String())
+	}
+	if _, err := os.Stat(filepath.Join(root, "tmux.log")); !os.IsNotExist(err) {
+		t.Fatalf("list desktop ran tmux: %v", err)
+	}
+}
+
+func TestHelpListsDesktopCommands(t *testing.T) {
+	var out bytes.Buffer
+	var errOut bytes.Buffer
+
+	Run([]string{"help"}, tmux.NewAPI(map[string]string{"HOME": t.TempDir()}), &out, &errOut)
+
+	for _, command := range []string{"tesseract list desktop", "tesseract snapshot desktop"} {
+		if !strings.Contains(out.String(), command) {
+			t.Errorf("help is missing %q", command)
+		}
+		if !strings.Contains(usage, command) {
+			t.Errorf("usage is missing %q", command)
+		}
+	}
+}

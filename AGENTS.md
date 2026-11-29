@@ -84,9 +84,11 @@ Do not edit canonical specs directly to smuggle in new behavior.
 Repository: `tesseract` at `github.com/ryangerardwilson/tesseract`.
 
 tesseract is one Go binary. It browses tmux sessions and owns the keyd
-sticky-keys commands under `km` and the player under `musica`. Session snapshots persist through
-[nebula](https://github.com/ryangerardwilson/nebula), in the sql database
-`tesseract`. The managed tmux layer is installed under `~/.config/tmux/`.
+sticky-keys commands under `km` and the player under `musica`. Session snapshots persist in a
+sqlite file tesseract owns, `$XDG_RUNTIME_DIR/tesseract/tesseract.sqlite`, backed up through
+[nebula](https://github.com/ryangerardwilson/nebula) s3 to `s3://backups/tesseract.sqlite`.
+The desktop record is a separate sqlite database, `tesseract-desktop`. The managed tmux layer is
+installed under `~/.config/tmux/`.
 
 Do not add this module to the home `go.work`. Test with `GOWORK=off go test ./...`.
 Work and commit inside this Git root. Install from this checkout with
