@@ -26,6 +26,6 @@ Default files:
 ## Loading Rule
 
 Load only the smallest file set needed for the task. Project specialist facts
-override root generalist defaults for the same subject. Use `/home/ryan/AGENTS.md`
+override root generalist defaults for the same subject. Use the workspace AGENTS.md that contains this checkout,
 and root generalists for workspace behavior; do not recreate project-root
 `AGENTS.md`, lowercase `subagents/`, or project-level `context/` directories.

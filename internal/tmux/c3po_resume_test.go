@@ -11,9 +11,9 @@ func TestC3poTUICommand(t *testing.T) {
 	}
 	screen, resume, ok := c3poTUICommand(ProcessInfo{
 		Comm: "c3po",
-		Args: "c3po tui o --resume 01a17622-5fd9-7bc2-81ff-3e200a8c16b7",
+		Args: "c3po tui o --resume 01a00000-0000-7000-8000-000000000001",
 	})
-	if !ok || screen != "o" || resume != "01a17622-5fd9-7bc2-81ff-3e200a8c16b7" {
+	if !ok || screen != "o" || resume != "01a00000-0000-7000-8000-000000000001" {
 		t.Fatalf("screen %q resume %q ok %v", screen, resume, ok)
 	}
 	screen, _, ok = c3poTUICommand(ProcessInfo{Comm: "c3po", Args: "c3po tui looptab"})
@@ -26,9 +26,9 @@ func TestC3poTUICommand(t *testing.T) {
 	}
 	screen, resume, ok = c3poTUICommand(ProcessInfo{
 		Comm: "r2d2",
-		Args: "r2d2 o --resume 01a17622-5fd9-7bc2-81ff-3e200a8c16b7",
+		Args: "r2d2 o --resume 01a00000-0000-7000-8000-000000000001",
 	})
-	if !ok || screen != "o" || resume != "01a17622-5fd9-7bc2-81ff-3e200a8c16b7" {
+	if !ok || screen != "o" || resume != "01a00000-0000-7000-8000-000000000001" {
 		t.Fatalf("r2d2 screen %q resume %q ok %v", screen, resume, ok)
 	}
 	screen, _, ok = c3poTUICommand(ProcessInfo{Comm: "r2d2", Args: "r2d2 looptab"})
@@ -48,7 +48,7 @@ func TestC3poTUICommand(t *testing.T) {
 
 func TestMatchC3poActive(t *testing.T) {
 	rows := []c3poActive{{
-		SessionID: "01a17622-5fd9-7bc2-81ff-3e200a8c16b7",
+		SessionID: "01a00000-0000-7000-8000-000000000001",
 		PID:       7,
 		PIDStart:  99,
 		Screen:    "o",
@@ -65,13 +65,13 @@ func TestMatchC3poActive(t *testing.T) {
 }
 
 func TestParseC3poActiveRows(t *testing.T) {
-	out := []byte(`[{"session_id":"01a17622-5fd9-7bc2-81ff-3e200a8c16b7","pid":7,"pid_start":99,"screen":"o","cwd":"/work"},` +
-		`{"session_id":"01a17622-5fd9-7bc2-81ff-3e200a8c16b8","pid":8,"pid_start":0,"screen":"","cwd":""}]`)
+	out := []byte(`[{"session_id":"01a00000-0000-7000-8000-000000000001","pid":7,"pid_start":99,"screen":"o","cwd":"/work"},` +
+		`{"session_id":"01a00000-0000-7000-8000-000000000002","pid":8,"pid_start":0,"screen":"","cwd":""}]`)
 	rows := parseC3poActiveRows(out)
 	if len(rows) != 2 {
 		t.Fatalf("rows %+v", rows)
 	}
-	want := c3poActive{SessionID: "01a17622-5fd9-7bc2-81ff-3e200a8c16b7", PID: 7, PIDStart: 99, Screen: "o", CWD: "/work"}
+	want := c3poActive{SessionID: "01a00000-0000-7000-8000-000000000001", PID: 7, PIDStart: 99, Screen: "o", CWD: "/work"}
 	if rows[0] != want || rows[1].PID != 8 || rows[1].Screen != "" {
 		t.Fatalf("rows %+v", rows)
 	}

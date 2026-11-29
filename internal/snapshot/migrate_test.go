@@ -30,9 +30,9 @@ INSERT INTO meta(key, value) VALUES ('version', '1'), ('captured_at', '170000000
 INSERT INTO session(name, last_accessed, active_window_position, position) VALUES ('tm', 1700000000, 0, 0);
 INSERT INTO "window"(session_name, position, name, layout, active_pane_position) VALUES ('tm', 0, 'work', 'tiled', 1);
 INSERT INTO pane(session_name, window_position, position, cwd, kind, codex_thread_id, codex_profile) VALUES
-  ('tm', 0, 0, '/home/ryan', 'grok', '01a17622-5fd9-7bc2-81ff-3e200a8c16b7', NULL),
-  ('tm', 0, 1, '/home/ryan', 'codex', '', 'zai'),
-  ('gone', 0, 0, '/home/ryan', 'shell', NULL, NULL);
+  ('tm', 0, 0, '/home/user', 'grok', '01a00000-0000-7000-8000-000000000001', NULL),
+  ('tm', 0, 1, '/home/user', 'codex', '', 'zai'),
+  ('gone', 0, 0, '/home/user', 'shell', NULL, NULL);
 `
 	cmd := exec.Command("sqlite3", legacy, sql)
 	if out, err := cmd.CombinedOutput(); err != nil {
@@ -63,9 +63,9 @@ INSERT INTO pane(session_name, window_position, position, cwd, kind, codex_threa
 				Layout:             "tiled",
 				ActivePanePosition: 1,
 				Panes: []PaneSnapshot{
-					{CWD: "/home/ryan", Kind: "grok", ResumeID: "01a17622-5fd9-7bc2-81ff-3e200a8c16b7"},
+					{CWD: "/home/user", Kind: "grok", ResumeID: "01a00000-0000-7000-8000-000000000001"},
 					// A codex pane with no thread restored as a shell, so it is one.
-					{CWD: "/home/ryan", Kind: "shell"},
+					{CWD: "/home/user", Kind: "shell"},
 				},
 			}},
 		}},

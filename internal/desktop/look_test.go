@@ -70,7 +70,7 @@ func TestSetThemeFromInstallsAndRecordsTheSource(t *testing.T) {
 	if got := env.settings(); got != "setting\ttheme\tnord\n" {
 		t.Fatalf("another theme kept the old source: %q", got)
 	}
-	if code, _, errOut := env.run("set", "theme", "ember", "--from", "/home/ryan/ember"); code == 0 || !strings.Contains(errOut, "git URL") {
+	if code, _, errOut := env.run("set", "theme", "ember", "--from", "/tmp/not-a-git-url"); code == 0 || !strings.Contains(errOut, "git URL") {
 		t.Fatalf("a local --from was accepted: code=%d stderr=%q", code, errOut)
 	}
 }
@@ -128,7 +128,7 @@ func TestIsGitURL(t *testing.T) {
 		"https://github.com/acme/omarchy-weather.git": true,
 		"git@github.com:acme/omarchy-weather.git":     true,
 		"ssh://git@host/acme/weather":                 true,
-		"/home/ryan/plugins/weather":                  false,
+		"/tmp/plugins/weather":                        false,
 		"./weather":                                   false,
 		"weather@2:local/path":                        true,
 		"plugins/a@b:c":                               false,

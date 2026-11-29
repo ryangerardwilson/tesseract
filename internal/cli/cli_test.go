@@ -74,7 +74,7 @@ func TestRunInvokedAsKMPrintsTesseractVersion(t *testing.T) {
 	var out bytes.Buffer
 	var errOut bytes.Buffer
 
-	code := RunInvoked("/home/ryan/.local/bin/km", []string{"version"}, tmux.NewAPI(map[string]string{"HOME": t.TempDir()}), &out, &errOut)
+	code := RunInvoked("/usr/local/bin/km", []string{"version"}, tmux.NewAPI(map[string]string{"HOME": t.TempDir()}), &out, &errOut)
 
 	if code != 0 {
 		t.Fatalf("unexpected code: %d stderr=%s", code, errOut.String())
@@ -88,7 +88,7 @@ func TestRunInvokedAsMusicaPrintsTesseractVersion(t *testing.T) {
 	var out bytes.Buffer
 	var errOut bytes.Buffer
 
-	code := RunInvoked("/home/ryan/.local/bin/musica", []string{"version"}, tmux.NewAPI(map[string]string{"HOME": t.TempDir()}), &out, &errOut)
+	code := RunInvoked("/usr/local/bin/musica", []string{"version"}, tmux.NewAPI(map[string]string{"HOME": t.TempDir()}), &out, &errOut)
 
 	if code != 0 {
 		t.Fatalf("unexpected code: %d stderr=%s", code, errOut.String())

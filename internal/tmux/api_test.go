@@ -343,7 +343,7 @@ func TestClaudeSpinnerGapStaysWorking(t *testing.T) {
 }
 
 func TestIsClaudeProcess(t *testing.T) {
-	if !isClaudeProcess(ProcessInfo{Comm: "claude", Args: "/home/ryan/.local/bin/claude"}) {
+	if !isClaudeProcess(ProcessInfo{Comm: "claude", Args: "/usr/local/bin/claude"}) {
 		t.Fatal("claude comm was not recognized")
 	}
 	if !isClaudeProcess(ProcessInfo{Comm: "node", Args: "/usr/bin/claude"}) {
@@ -590,48 +590,48 @@ func TestPaneCodexProfileFollowsPaneProcessTree(t *testing.T) {
 }
 
 func TestGrokSessionIDFollowsWorkspaceDirectory(t *testing.T) {
-	homeID := "01a17622-5fd9-7bc2-81ff-3e200a8c16b7"
-	wiomID := "01a16844-3a1f-7331-a0f7-73684c4ac73d"
-	adeID := "01a0f595-6592-7423-ad1f-fa8dbb505b5c"
+	homeID := "01a00000-0000-7000-8000-000000000001"
+	workID := "01a00000-0000-7000-8000-000000000004"
+	otherID := "01a00000-0000-7000-8000-000000000005"
 	output := strings.Join([]string{
-		"/home/ryan/.grok/sessions/%2Fhome%2Fryan/" + homeID + "/terminal/call-73646990-5b12-4bb8-ade8-512c53f58b46-23.log",
-		"/home/ryan/.grok/sessions/%2Fhome%2Fryan/" + homeID + "/events.jsonl",
-		"/home/ryan/.grok/sessions/%2Fhome%2Fryan%2FWork%2Fwiom/" + wiomID + "/updates.jsonl",
+		"/home/user/.grok/sessions/%2Fhome%2Fuser/" + homeID + "/terminal/call-00000000-0000-4000-8000-000000000001-23.log",
+		"/home/user/.grok/sessions/%2Fhome%2Fuser/" + homeID + "/events.jsonl",
+		"/home/user/.grok/sessions/%2Fhome%2Fuser%2Fwork%2Falpha/" + workID + "/updates.jsonl",
 	}, "\n")
 	hits := grokSessionHitsFromOutput(output)
 
-	id, workspace := chooseGrokSession(hits, "/home/ryan/Work/wiom")
-	if id != wiomID || workspace != "/home/ryan/Work/wiom" {
-		t.Fatalf("wiom session = %s in %s", id, workspace)
+	id, workspace := chooseGrokSession(hits, "/home/user/work/alpha")
+	if id != workID || workspace != "/home/user/work/alpha" {
+		t.Fatalf("work session = %s in %s", id, workspace)
 	}
-	id, workspace = chooseGrokSession(hits, "/home/ryan")
-	if id != homeID || workspace != "/home/ryan" {
+	id, workspace = chooseGrokSession(hits, "/home/user")
+	if id != homeID || workspace != "/home/user" {
 		t.Fatalf("home session = %s in %s", id, workspace)
 	}
 	id, workspace = chooseGrokSession(hits, "/tmp")
-	if id != homeID || workspace != "/home/ryan" {
+	if id != homeID || workspace != "/home/user" {
 		t.Fatalf("unmatched pane session = %s in %s", id, workspace)
 	}
 
-	ade := "/home/ryan/.grok/sessions/%2Fhome%2Fryan%2FWork%2Famerican_dream_enterprises/" + adeID + "/events.jsonl"
-	id, workspace = chooseGrokSession(grokSessionHitsFromOutput(ade), "/home/ryan")
-	if id != adeID || workspace != "/home/ryan/Work/american_dream_enterprises" {
-		t.Fatalf("ade session = %s in %s", id, workspace)
+	ade := "/home/user/.grok/sessions/%2Fhome%2Fuser%2Fwork%2Fbeta/" + otherID + "/events.jsonl"
+	id, workspace = chooseGrokSession(grokSessionHitsFromOutput(ade), "/home/user")
+	if id != otherID || workspace != "/home/user/work/beta" {
+		t.Fatalf("other session = %s in %s", id, workspace)
 	}
 }
 
 func TestGrokSessionIDIgnoresCodexRolloutPaths(t *testing.T) {
-	output := "/home/ryan/.codex/sessions/2026/10/26/rollout-2026-10-26T08-00-00-01a17622-5fd9-7bc2-81ff-3e200a8c16b7.jsonl"
+	output := "/home/user/.codex/sessions/2026/10/26/rollout-2026-10-26T08-00-00-01a00000-0000-7000-8000-000000000001.jsonl"
 	if hits := grokSessionHitsFromOutput(output); len(hits) != 0 {
 		t.Fatalf("codex rollout parsed as grok: %#v", hits)
 	}
-	if id := rolloutThreadIDFromOutput(output); id != "01a17622-5fd9-7bc2-81ff-3e200a8c16b7" {
+	if id := rolloutThreadIDFromOutput(output); id != "01a00000-0000-7000-8000-000000000001" {
 		t.Fatalf("rolloutThreadIDFromOutput() = %q", id)
 	}
 }
 
 func TestGrokSessionIDFromArgs(t *testing.T) {
-	id := "01a17622-5fd9-7bc2-81ff-3e200a8c16b7"
+	id := "01a00000-0000-7000-8000-000000000001"
 	tests := []struct {
 		args string
 		want string
@@ -650,36 +650,36 @@ func TestGrokSessionIDFromArgs(t *testing.T) {
 }
 
 func TestMatchActiveGrokSessionKeepsWorkspace(t *testing.T) {
-	homeID := "01a17622-5fd9-7bc2-81ff-3e200a8c16b7"
-	wiomID := "01a16844-3a1f-7331-a0f7-73684c4ac73d"
+	homeID := "01a00000-0000-7000-8000-000000000001"
+	workID := "01a00000-0000-7000-8000-000000000004"
 	rows := []activeGrokSession{
-		{SessionID: homeID, PID: 10, PIDStart: 100, CWD: "/home/ryan"},
-		{SessionID: wiomID, PID: 11, PIDStart: 200, CWD: "/home/ryan/Work/wiom"},
+		{SessionID: homeID, PID: 10, PIDStart: 100, CWD: "/home/user"},
+		{SessionID: workID, PID: 11, PIDStart: 200, CWD: "/home/user/work/alpha"},
 	}
 	id, cwd, ok := matchActiveGrokSession(rows, 11, 200, true)
-	if !ok || id != wiomID || cwd != "/home/ryan/Work/wiom" {
+	if !ok || id != workID || cwd != "/home/user/work/alpha" {
 		t.Fatalf("match = %v %s %s", ok, id, cwd)
 	}
 	if _, _, ok := matchActiveGrokSession(rows, 11, 999, true); ok {
 		t.Fatal("reused pid matched a stale grok session")
 	}
 	id, cwd, ok = matchActiveGrokSession(rows, 10, 0, false)
-	if !ok || id != homeID || cwd != "/home/ryan" {
+	if !ok || id != homeID || cwd != "/home/user" {
 		t.Fatalf("unchecked start = %v %s %s", ok, id, cwd)
 	}
 }
 
 func TestGrokSessionPrefersParentOverSubagentInSameWorkspace(t *testing.T) {
-	parentID := "01a17622-5fd9-7bc2-81ff-3e200a8c16b7"
-	subID := "01a17622-aaaa-7bc2-81ff-3e200a8c16b7"
-	base := "/home/ryan/.grok/sessions/%2Fhome%2Fryan/"
+	parentID := "01a00000-0000-7000-8000-000000000001"
+	subID := "01a00000-0000-7000-8000-000000000003"
+	base := "/home/user/.grok/sessions/%2Fhome%2Fuser/"
 	output := strings.Join([]string{
 		base + subID + "/events.jsonl",
-		base + parentID + "/terminal/call-73646990-5b12-4bb8-ade8-512c53f58b46-23.log",
+		base + parentID + "/terminal/call-00000000-0000-4000-8000-000000000001-23.log",
 		base + parentID + "/events.jsonl",
 	}, "\n")
-	id, workspace := chooseGrokSession(grokSessionHitsFromOutput(output), "/home/ryan")
-	if id != parentID || workspace != "/home/ryan" {
+	id, workspace := chooseGrokSession(grokSessionHitsFromOutput(output), "/home/user")
+	if id != parentID || workspace != "/home/user" {
 		t.Fatalf("session = %s in %s", id, workspace)
 	}
 }

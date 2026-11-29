@@ -40,22 +40,22 @@ func TestRestoreCommandReturnsToShellAfterAgentExit(t *testing.T) {
 		},
 		{
 			name: "c3po tui",
-			pane: PaneSnapshot{Kind: "c3po", ResumeID: "01a17622-5fd9-7bc2-81ff-3e200a8c16b7", Screen: "o"},
-			want: `"${SHELL:-/bin/sh}" -lc 'r2d2 '"'"'o'"'"' --resume '"'"'01a17622-5fd9-7bc2-81ff-3e200a8c16b7'"'"''; exec "${SHELL:-/bin/sh}"`,
+			pane: PaneSnapshot{Kind: "c3po", ResumeID: "01a00000-0000-7000-8000-000000000001", Screen: "o"},
+			want: `"${SHELL:-/bin/sh}" -lc 'r2d2 '"'"'o'"'"' --resume '"'"'01a00000-0000-7000-8000-000000000001'"'"''; exec "${SHELL:-/bin/sh}"`,
 		},
 		{
 			name: "r2d2 screen",
-			pane: PaneSnapshot{Kind: "r2d2", ResumeID: "01a17622-5fd9-7bc2-81ff-3e200a8c16b7", Screen: "o"},
-			want: `"${SHELL:-/bin/sh}" -lc 'r2d2 '"'"'o'"'"' --resume '"'"'01a17622-5fd9-7bc2-81ff-3e200a8c16b7'"'"''; exec "${SHELL:-/bin/sh}"`,
+			pane: PaneSnapshot{Kind: "r2d2", ResumeID: "01a00000-0000-7000-8000-000000000001", Screen: "o"},
+			want: `"${SHELL:-/bin/sh}" -lc 'r2d2 '"'"'o'"'"' --resume '"'"'01a00000-0000-7000-8000-000000000001'"'"''; exec "${SHELL:-/bin/sh}"`,
 		},
 		{
 			name: "r2d2 without a screen",
-			pane: PaneSnapshot{Kind: "r2d2", ResumeID: "01a17622-5fd9-7bc2-81ff-3e200a8c16b7"},
+			pane: PaneSnapshot{Kind: "r2d2", ResumeID: "01a00000-0000-7000-8000-000000000001"},
 			want: "",
 		},
 		{
 			name: "c3po without a screen",
-			pane: PaneSnapshot{Kind: "c3po", ResumeID: "01a17622-5fd9-7bc2-81ff-3e200a8c16b7"},
+			pane: PaneSnapshot{Kind: "c3po", ResumeID: "01a00000-0000-7000-8000-000000000001"},
 			want: "",
 		},
 		{
@@ -424,19 +424,19 @@ func TestPaneSnapshotForResumePreservesCodexProfile(t *testing.T) {
 
 func TestApplyGrokWorkspaceUsesSessionDirectory(t *testing.T) {
 	workspace := t.TempDir()
-	pane := PaneSnapshot{CWD: "/home/ryan", Kind: "grok", ResumeID: "01a16844-3a1f-7331-a0f7-73684c4ac73d"}
+	pane := PaneSnapshot{CWD: "/home/user", Kind: "grok", ResumeID: "01a00000-0000-7000-8000-000000000004"}
 	got := applyGrokWorkspace(pane, workspace)
 	if got.CWD != workspace {
 		t.Fatalf("CWD = %q, want session workspace %q", got.CWD, workspace)
 	}
 
 	missing := applyGrokWorkspace(pane, filepath.Join(workspace, "gone"))
-	if missing.CWD != "/home/ryan" {
+	if missing.CWD != "/home/user" {
 		t.Fatalf("missing workspace CWD = %q", missing.CWD)
 	}
 
-	shell := applyGrokWorkspace(PaneSnapshot{CWD: "/home/ryan", Kind: "shell"}, workspace)
-	if shell.CWD != "/home/ryan" {
+	shell := applyGrokWorkspace(PaneSnapshot{CWD: "/home/user", Kind: "shell"}, workspace)
+	if shell.CWD != "/home/user" {
 		t.Fatalf("shell CWD = %q", shell.CWD)
 	}
 	codex := applyGrokWorkspace(PaneSnapshot{CWD: "/work", Kind: "codex", ResumeID: "thread"}, workspace)
