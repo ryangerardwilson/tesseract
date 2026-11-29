@@ -23,7 +23,7 @@ func TestPackagesImportOnlyWhatTheirRuleAllows(t *testing.T) {
 		"internal/appdb":             nil,
 		"internal/assets":            {""},
 		"internal/browser":           {"internal/quickshell", "internal/snapshot", "internal/tmux"},
-		"internal/cli":               {"internal/assets", "internal/browser", "internal/desktop", "internal/keyd", "internal/musica/cli", "internal/quickshell", "internal/snapshot", "internal/tmux", "internal/version"},
+		"internal/cli":               {"internal/assets", "internal/browser", "internal/desktop", "internal/keyd", "internal/musica/cli", "internal/quickshell", "internal/snapshot", "internal/tmux", "internal/tool", "internal/version"},
 		"internal/desktop":           {"internal/appdb"},
 		"internal/keyd":              nil,
 		"internal/musica/app":        {"internal/musica/config", "internal/musica/download", "internal/musica/library", "internal/musica/player", "internal/musica/session", "internal/musica/store", "internal/musica/visualizer"},
@@ -38,6 +38,7 @@ func TestPackagesImportOnlyWhatTheirRuleAllows(t *testing.T) {
 		"internal/quickshell":        {"internal/assets", "internal/snapshot", "internal/tmux"},
 		"internal/snapshot":          {"internal/appdb", "internal/tmux"},
 		"internal/tmux":              nil,
+		"internal/tool":              {"internal/appdb"},
 		"internal/version":           nil,
 		"player":                     {"internal/musica/cli"},
 	}

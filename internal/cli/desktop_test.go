@@ -189,3 +189,45 @@ func TestRestoreDesktopStopsBeforeKMApplyWhenTheFontIsMissing(t *testing.T) {
 		}
 	}
 }
+
+func TestToolCommandsDoNotReachTheDesktop(t *testing.T) {
+	root := desktopEnv(t)
+	home := os.Getenv("HOME")
+	config := filepath.Join(home, ".codex", "config.toml")
+	if err := os.MkdirAll(filepath.Dir(config), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(config, []byte("theme = \"mono-dark\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	code, out := runCLI(t, "tool", "set", "codex", "theme", "ansi")
+
+	if code != 0 {
+		t.Fatalf("tool set exited %d: %s", code, out)
+	}
+	if data, _ := os.ReadFile(config); string(data) != "theme = \"ansi\"\n" {
+		t.Fatalf("config.toml = %q", data)
+	}
+	for _, name := range []string{"omarchy.log", "tmux.log"} {
+		if _, err := os.Stat(filepath.Join(root, name)); !os.IsNotExist(err) {
+			t.Fatalf("tool set ran %s: %v", name, err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(os.Getenv("XDG_RUNTIME_DIR"), "tesseract-desktop")); !os.IsNotExist(err) {
+		t.Fatalf("tool set opened the desktop record: %v", err)
+	}
+}
+
+func TestSetThemeForAToolIsNotADesktopShape(t *testing.T) {
+	root := desktopEnv(t)
+
+	code, out := runCLI(t, "set", "codex", "theme", "ansi")
+
+	if code == 0 {
+		t.Fatalf("set codex theme exited 0: %s", out)
+	}
+	if _, err := os.Stat(filepath.Join(root, "omarchy.log")); !os.IsNotExist(err) {
+		t.Fatalf("set codex theme ran omarchy: %v", err)
+	}
+}

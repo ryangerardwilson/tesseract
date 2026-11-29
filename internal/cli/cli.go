@@ -16,10 +16,11 @@ import (
 	"github.com/ryangerardwilson/tesseract/internal/quickshell"
 	"github.com/ryangerardwilson/tesseract/internal/snapshot"
 	"github.com/ryangerardwilson/tesseract/internal/tmux"
+	"github.com/ryangerardwilson/tesseract/internal/tool"
 	"github.com/ryangerardwilson/tesseract/internal/version"
 )
 
-const usage = "valid shape: tesseract open picker | tesseract open browser | tesseract reload bindings | tesseract restore sessions | tesseract snapshot sessions | tesseract attach session <name> | tesseract quickshell list | tesseract quickshell select <name> | tesseract km config | tesseract km apply | tesseract km status | tesseract musica | " + desktop.Usage
+const usage = "valid shape: tesseract open picker | tesseract open browser | tesseract reload bindings | tesseract restore sessions | tesseract snapshot sessions | tesseract attach session <name> | tesseract quickshell list | tesseract quickshell select <name> | tesseract km config | tesseract km apply | tesseract km status | tesseract musica | " + desktop.Usage + " | " + tool.Usage
 
 const helpText = `tesseract
 tmux session picker and restore utility
@@ -114,6 +115,23 @@ features:
   # restore desktop
   tesseract restore desktop
 
+  keep the Grok, Claude, and Codex themes and key bindings in the tool record; apply writes only
+  the keys tesseract owns in each tool's files and never runs Omarchy
+  # tool list | tool snapshot [grok|claude|codex] | tool apply [grok|claude|codex]
+  tesseract tool list
+  tesseract tool snapshot
+  tesseract tool apply codex
+  # tool set grok theme <name> | tool set grok vim on|off | tool set grok prompt-bg <value>
+  # tool set claude theme <name> | tool set claude tui <name> | tool set codex theme <name>
+  tesseract tool set grok vim on
+  tesseract tool set codex theme mono-dark
+  # tool bind claude <context> <chord> <action> | tool bind codex <scope> <action> <chord>[,<chord>...]
+  tesseract tool bind claude Global ctrl+q app:exit
+  tesseract tool bind codex pager scroll_up up,k,ctrl-k
+  # tool unbind claude <context> <chord> | tool unbind codex <scope> <action>
+  tesseract tool unbind claude Global ctrl+q
+  tesseract tool unbind codex composer queue
+
   inside the browser, create or rename a named session
   # n | r
   n
@@ -157,6 +175,9 @@ func Run(argv []string, api *tmux.API, out io.Writer, errOut io.Writer) int {
 	}
 	if len(argv) == 2 && argv[0] == "restore" && argv[1] == "desktop" {
 		return restoreDesktop(out, errOut)
+	}
+	if argv[0] == "tool" {
+		return tool.Run(argv[1:], out, errOut)
 	}
 	if desktop.IsCommand(argv) {
 		return desktop.Run(argv, out, errOut)

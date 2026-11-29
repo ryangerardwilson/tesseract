@@ -303,4 +303,50 @@ The record is the sqlite file
 It holds requests and source URLs, never secrets, theme or plugin files, images, windows,
 workspaces, or monitors.
 
+## Agent tools
+
+The Grok, Claude, and Codex TUI themes and key bindings are their own tool
+kind. They never go through `tesseract set theme`, the desktop record, or
+Omarchy; `tesseract set theme` stays the Omarchy theme.
+
+```bash
+tesseract tool snapshot
+tesseract tool list
+tesseract tool apply codex
+tesseract tool set grok theme terminal
+tesseract tool set grok vim on
+tesseract tool set grok prompt-bg none
+tesseract tool set claude theme dark
+tesseract tool set claude tui fullscreen
+tesseract tool set codex theme mono-dark
+tesseract tool bind claude Global ctrl+q app:exit
+tesseract tool bind codex pager scroll_up up,k,ctrl-k
+tesseract tool unbind claude Global ctrl+q
+tesseract tool unbind codex composer queue
+```
+
+| Tool | File | Owned keys |
+| --- | --- | --- |
+| Grok | `~/.grok/config.toml` | `[ui] theme`, `[ui] vim_mode`, `[features] terminal_theme` |
+| Grok | `~/.grok/pager.toml` | `[scrollback.blocks.prompt] bg` |
+| Claude | `~/.claude/settings.json` | `theme`, `tui` |
+| Claude | `~/.claude/keybindings.json` | the whole `bindings` keymap |
+| Codex | `~/.codex/config.toml` | top-level `theme`, `[tui.keymap.global]`, `[tui.keymap.composer]`, `[tui.keymap.pager]` |
+
+- `snapshot` with no name reads all three tools; `apply` with no name writes
+  all three. `set`, `bind`, and `unbind` write the record and then apply that
+  one tool. A tool with no rows yet is read from its files first.
+- `apply` changes only the owned keys and leaves every other byte alone. It
+  never reads Codex's other tables, so provider tokens and hook state stay out
+  of the record and the output.
+- Only `pager.toml` and `keybindings.json` are created when missing.
+  `config.toml` and `settings.json` must exist, or the command fails and
+  changes nothing.
+- Grok has no keybindings file; `vim` is its key setting. A Claude action of
+  `null` unbinds that chord's default.
+
+The record is the sqlite file
+`$XDG_RUNTIME_DIR/tesseract-tools/tesseract-tools.sqlite`, backed up to
+`s3://backups/tesseract-tools.sqlite` and separate from the desktop record.
+
 Part of an open-source harness for shipping the smallest inspectable system that agents and operators can run and improve. See also [nebula](https://github.com/ryangerardwilson/nebula), [c3po](https://github.com/ryangerardwilson/c3po), [r2d2](https://github.com/ryangerardwilson/r2d2), [crusade](https://github.com/ryangerardwilson/crusade), [tesseract](https://github.com/ryangerardwilson/tesseract).

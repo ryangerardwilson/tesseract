@@ -181,3 +181,19 @@ func TestHelpListsDesktopCommands(t *testing.T) {
 		}
 	}
 }
+
+func TestHelpListsToolCommands(t *testing.T) {
+	var out bytes.Buffer
+	var errOut bytes.Buffer
+
+	Run([]string{"help"}, tmux.NewAPI(map[string]string{"HOME": t.TempDir()}), &out, &errOut)
+
+	for _, command := range []string{"tesseract tool list", "tesseract tool snapshot", "tesseract tool apply", "tesseract tool set grok vim", "tesseract tool set codex theme", "tesseract tool bind claude", "tesseract tool bind codex", "tesseract tool unbind claude", "tesseract tool unbind codex"} {
+		if !strings.Contains(out.String(), command) {
+			t.Errorf("help is missing %q", command)
+		}
+		if !strings.Contains(usage, command) {
+			t.Errorf("usage is missing %q", command)
+		}
+	}
+}
