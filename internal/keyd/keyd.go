@@ -286,6 +286,11 @@ func (r Runner) ensureConfigFile() (string, error) {
 	return target, os.WriteFile(target, []byte(defaultConfig), 0o644)
 }
 
+// ConfigPath is the managed config km config edits and km apply installs.
+func (r Runner) ConfigPath() string {
+	return r.configPath()
+}
+
 func (r Runner) configPath() string {
 	return filepath.Join(r.configBase(), appName, "keyd.config")
 }

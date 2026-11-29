@@ -14,10 +14,11 @@ const Usage = "tesseract set theme <id> [--from <git-url>] | tesseract set font 
 	"tesseract register bind <chord> <command...> | tesseract register layer <namespace> <rule...> | " +
 	"tesseract register plugin <id> <source> | " +
 	"tesseract unregister bind <chord> | tesseract unregister layer <namespace> | tesseract unregister plugin <id> | " +
-	"tesseract list desktop | tesseract apply desktop | tesseract snapshot desktop"
+	"tesseract list desktop | tesseract apply desktop | tesseract snapshot desktop | tesseract restore desktop"
 
-// IsCommand reports whether argv is a desktop command, which never prepares
-// or touches tmux.
+// IsCommand reports whether argv is a desktop command Run handles. None
+// prepares or touches tmux. restore desktop ends with km apply, so
+// internal/cli runs it through Restore.
 func IsCommand(argv []string) bool {
 	if len(argv) < 2 {
 		return false

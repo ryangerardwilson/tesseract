@@ -17,7 +17,8 @@ import (
 const databaseName = "tesseract-desktop"
 
 // desktop_setting holds one row per named value: theme, theme_source, font,
-// and background. theme_source is the git URL omarchy theme install takes.
+// background, and keyd_config. theme_source is the git URL omarchy theme
+// install takes.
 const settingModel = "model desktop_setting\n" +
 	"  name text primary key\n" +
 	"  value text not null\n"
@@ -155,7 +156,11 @@ func listLines(record Record) []string {
 	}
 	sort.Strings(names)
 	for _, name := range names {
-		lines = append(lines, "setting\t"+name+"\t"+record.Settings[name])
+		value := record.Settings[name]
+		if name == settingKeydConfig {
+			value = fmt.Sprintf("%d bytes", len(value))
+		}
+		lines = append(lines, "setting\t"+name+"\t"+value)
 	}
 	for _, row := range record.Overrides {
 		lines = append(lines, row.Kind+"\t"+row.Key+"\t"+row.Value)

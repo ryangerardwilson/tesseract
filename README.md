@@ -105,6 +105,8 @@ tesseract reload bindings
 tesseract restore sessions
 tesseract snapshot sessions
 tesseract attach session root
+tesseract list desktop
+tesseract apply desktop
 tesseract version
 tesseract upgrade
 ```
@@ -254,5 +256,51 @@ tesseract attach session root
 If `root` already exists, `tesseract` attaches to it outside tmux or switches the current client to it inside tmux. If it does not exist yet, `tesseract` creates `root` first and then takes you there.
 
 When killing sessions, `tesseract` moves attached clients off the target session(s) before killing them. If there is no other session available, it creates a temporary fallback session so the kill can complete safely.
+
+## Desktop
+
+Tesseract is the layer above Omarchy for every visual change. Each command
+performs the change through the Omarchy CLI, then stores the request in the
+desktop record. The record is the source of truth: a change made in Omarchy's
+menu is drift, and `tesseract apply desktop` puts the row back.
+
+```bash
+tesseract snapshot desktop
+tesseract set theme tokyo-night
+tesseract set theme ember --from https://github.com/example/omarchy-ember-theme.git
+tesseract set font "JetBrainsMono Nerd Font"
+tesseract set background ~/Pictures/sky.png
+tesseract register bind "SUPER + E" uwsm-app -- nautilus
+tesseract register layer widget-chrome blur=true ignore_alpha=0.45
+tesseract register plugin acme.weather https://github.com/acme/omarchy-weather.git
+tesseract unregister bind "SUPER + E"
+tesseract list desktop
+tesseract apply desktop
+tesseract restore desktop
+```
+
+- `snapshot desktop` writes the live theme, font, and background into the
+  record. Run it once to start a record.
+- `set` runs `omarchy theme set`, `omarchy font set`, or `omarchy theme bg set`
+  and records the value only after that command succeeds.
+- `register` and `unregister` change the record only. `apply desktop` renders
+  binds and layer rules into `~/.config/hypr/tesseract.lua` with `o.rebind` and
+  `hl.layer_rule`, adds one guarded `require` line to `hyprland.lua`, reloads
+  through `omarchy restart hyprctl`, and puts the previous file back when
+  `hyprctl configerrors` reports anything.
+- `apply desktop` sets only the theme, font, or background that differs,
+  enables plugins with `omarchy plugin enable` or `omarchy plugin add`, and
+  installs the Omarchy `post-update`, `theme-set`, and `font-set` hooks that run
+  it again after an update or a menu change.
+- `restore desktop` rebuilds a new machine: theme install then set, font,
+  background, plugins, Hyprland, then `km apply`. It stops when the recorded
+  font is not installed. It writes `~/.config/km/keyd.config` from the record
+  only when that file is absent.
+
+The record is the sqlite file
+`$XDG_RUNTIME_DIR/tesseract-desktop/tesseract-desktop.sqlite`, backed up to
+`s3://backups/tesseract-desktop.sqlite` and separate from the session database.
+It holds requests and source URLs, never secrets, theme or plugin files, images, windows,
+workspaces, or monitors.
 
 Part of an open-source harness for shipping the smallest inspectable system that agents and operators can run and improve. See also [nebula](https://github.com/ryangerardwilson/nebula), [c3po](https://github.com/ryangerardwilson/c3po), [r2d2](https://github.com/ryangerardwilson/r2d2), [crusade](https://github.com/ryangerardwilson/crusade), [tesseract](https://github.com/ryangerardwilson/tesseract).

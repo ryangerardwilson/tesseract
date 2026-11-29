@@ -62,7 +62,8 @@ features:
   tesseract quickshell list
   tesseract quickshell select root
 
-  edit, install, or inspect the managed keyd sticky-keys config
+  edit, install, or inspect the managed keyd sticky-keys config; a successful km apply
+  is recorded in the desktop record for restore desktop
   # km config | km apply | km status
   tesseract km config
   tesseract km apply
@@ -108,6 +109,11 @@ features:
   # snapshot desktop
   tesseract snapshot desktop
 
+  rebuild a new machine from the desktop record: theme, font, background, plugins,
+  Hyprland, then km apply; stops when the recorded font is not installed
+  # restore desktop
+  tesseract restore desktop
+
   inside the browser, create or rename a named session
   # n | r
   n
@@ -148,6 +154,9 @@ func Run(argv []string, api *tmux.API, out io.Writer, errOut io.Writer) int {
 	}
 	if argv[0] == "km" {
 		return runKM(argv[1:], api, out, errOut)
+	}
+	if len(argv) == 2 && argv[0] == "restore" && argv[1] == "desktop" {
+		return restoreDesktop(out, errOut)
 	}
 	if desktop.IsCommand(argv) {
 		return desktop.Run(argv, out, errOut)
@@ -200,7 +209,10 @@ func runKM(argv []string, api *tmux.API, out io.Writer, errOut io.Writer) int {
 	if len(argv) == 1 && argv[0] == "upgrade" {
 		return upgradeApp(api, errOut)
 	}
-	if len(argv) == 1 && (argv[0] == "config" || argv[0] == "apply" || argv[0] == "status") {
+	if len(argv) == 1 && argv[0] == "apply" {
+		return applyKM(keyd.NewRunner(out, errOut, os.Stdin), errOut)
+	}
+	if len(argv) == 1 && (argv[0] == "config" || argv[0] == "status") {
 		return keyd.NewRunner(out, errOut, os.Stdin).Run(argv)
 	}
 	keyd.WriteHelp(out)
