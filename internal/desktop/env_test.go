@@ -14,6 +14,7 @@ const stubOmarchy = `#!/bin/bash
 state="$HOME/.local/state/omarchy/current"
 mkdir -p "$state"
 echo "${TESSERACT_DESKTOP_APPLYING:-}|$*" >>"$STUB/omarchy.log"
+[[ -e $XDG_RUNTIME_DIR/tesseract-desktop/applying ]] && echo "$*" >>"$STUB/locked.log"
 fail="$STUB/fail-$1-$2"
 if [[ -f $fail ]]; then cat "$fail"; exit 1; fi
 case "$1 $2" in

@@ -19,7 +19,7 @@ import (
 	"github.com/ryangerardwilson/tesseract/internal/version"
 )
 
-const usage = "valid shape: tesseract open picker | tesseract open browser | tesseract reload bindings | tesseract restore sessions | tesseract snapshot sessions | tesseract attach session <name> | tesseract quickshell list | tesseract quickshell select <name> | tesseract km config | tesseract km apply | tesseract km status | tesseract musica | tesseract list desktop | tesseract snapshot desktop"
+const usage = "valid shape: tesseract open picker | tesseract open browser | tesseract reload bindings | tesseract restore sessions | tesseract snapshot sessions | tesseract attach session <name> | tesseract quickshell list | tesseract quickshell select <name> | tesseract km config | tesseract km apply | tesseract km status | tesseract musica | " + desktop.Usage
 
 const helpText = `tesseract
 tmux session picker and restore utility
@@ -72,6 +72,20 @@ features:
   # musica
   tesseract musica
   musica
+
+  record a Hyprland bind or layer rule; apply desktop renders it into ~/.config/hypr/tesseract.lua
+  # register bind <chord> <command...> | register layer <namespace> <key=value...>
+  tesseract register bind "SUPER + E" uwsm-app -- nautilus
+  tesseract register layer widget-chrome blur=true ignore_alpha=0.45
+
+  remove a bind or layer rule from the record
+  # unregister bind <chord> | unregister layer <namespace>
+  tesseract unregister bind "SUPER + E"
+  tesseract unregister layer widget-chrome
+
+  make the machine match the desktop record
+  # apply desktop
+  tesseract apply desktop
 
   print the desktop record, one tab-separated row per line
   # list desktop
