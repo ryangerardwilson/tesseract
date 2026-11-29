@@ -85,10 +85,15 @@ features:
   tesseract register bind "SUPER + E" uwsm-app -- nautilus
   tesseract register layer widget-chrome blur=true ignore_alpha=0.45
 
-  remove a bind or layer rule from the record
-  # unregister bind <chord> | unregister layer <namespace>
+  record an Omarchy shell plugin and its git URL or local path; apply desktop enables it
+  # register plugin <id> <source>
+  tesseract register plugin acme.weather https://github.com/acme/omarchy-weather.git
+
+  remove a bind, layer rule, or plugin from the record
+  # unregister bind <chord> | unregister layer <namespace> | unregister plugin <id>
   tesseract unregister bind "SUPER + E"
   tesseract unregister layer widget-chrome
+  tesseract unregister plugin acme.weather
 
   make the machine match the desktop record, and install the Omarchy post-update,
   theme-set, and font-set hooks that run it again after an update or a menu change

@@ -79,6 +79,7 @@ var applySteps = []step{
 	{name: "theme", run: applyTheme},
 	{name: "font", run: applyFont},
 	{name: "background", run: applyBackground},
+	{name: "plugins", run: applyPlugins},
 	{name: "hyprland", run: applyHyprland},
 }
 

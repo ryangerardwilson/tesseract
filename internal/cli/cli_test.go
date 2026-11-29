@@ -172,7 +172,7 @@ func TestHelpListsDesktopCommands(t *testing.T) {
 
 	Run([]string{"help"}, tmux.NewAPI(map[string]string{"HOME": t.TempDir()}), &out, &errOut)
 
-	for _, command := range []string{"tesseract set theme", "tesseract set font", "tesseract set background", "tesseract register bind", "tesseract register layer", "tesseract unregister bind", "tesseract unregister layer", "tesseract list desktop", "tesseract apply desktop", "tesseract snapshot desktop"} {
+	for _, command := range []string{"tesseract set theme", "tesseract set font", "tesseract set background", "tesseract register bind", "tesseract register layer", "tesseract register plugin", "tesseract unregister bind", "tesseract unregister layer", "tesseract unregister plugin", "tesseract list desktop", "tesseract apply desktop", "tesseract snapshot desktop"} {
 		if !strings.Contains(out.String(), command) {
 			t.Errorf("help is missing %q", command)
 		}

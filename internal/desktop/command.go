@@ -3,6 +3,7 @@ package desktop
 import (
 	"fmt"
 	"io"
+	"path/filepath"
 	"strings"
 
 	"github.com/ryangerardwilson/tesseract/internal/appdb"
@@ -11,7 +12,8 @@ import (
 // Usage lists the desktop command shapes.
 const Usage = "tesseract set theme <id> [--from <git-url>] | tesseract set font <name> | tesseract set background <path> | " +
 	"tesseract register bind <chord> <command...> | tesseract register layer <namespace> <rule...> | " +
-	"tesseract unregister bind <chord> | tesseract unregister layer <namespace> | " +
+	"tesseract register plugin <id> <source> | " +
+	"tesseract unregister bind <chord> | tesseract unregister layer <namespace> | tesseract unregister plugin <id> | " +
 	"tesseract list desktop | tesseract apply desktop | tesseract snapshot desktop"
 
 // IsCommand reports whether argv is a desktop command, which never prepares
@@ -86,6 +88,9 @@ func register(kind, key string, rest []string, out io.Writer, errOut io.Writer) 
 	if strings.TrimSpace(key) == "" || strings.ContainsAny(key, "\r\n") {
 		return usageError()
 	}
+	if kind == "plugin" {
+		return registerPlugin(key, rest, out, errOut)
+	}
 	var value string
 	switch kind {
 	case "bind":
@@ -115,6 +120,9 @@ func register(kind, key string, rest []string, out io.Writer, errOut io.Writer) 
 }
 
 func unregister(kind, key string, out io.Writer, errOut io.Writer) error {
+	if kind == "plugin" {
+		return unregisterPlugin(key, out, errOut)
+	}
 	if kind != "bind" && kind != "layer" {
 		return usageError()
 	}
@@ -138,6 +146,56 @@ func unregister(kind, key string, out io.Writer, errOut io.Writer) error {
 		return err
 	}
 	fmt.Fprintf(out, "unregistered %s %s; tesseract apply desktop removes it\n", kind, key)
+	return nil
+}
+
+// registerPlugin writes the plugin's id and source, a git URL or a local
+// path. apply desktop enables it.
+func registerPlugin(id string, rest []string, out io.Writer, errOut io.Writer) error {
+	if len(rest) != 1 || strings.TrimSpace(rest[0]) == "" {
+		return usageError()
+	}
+	source := rest[0]
+	if !isGitURL(source) {
+		abs, err := filepath.Abs(source)
+		if err != nil {
+			return err
+		}
+		source = abs
+	}
+	store, err := Open()
+	if err != nil {
+		return err
+	}
+	statement := "INSERT INTO shell_plugin (id, source) VALUES (" + appdb.Quote(id) + ", " + appdb.Quote(source) +
+		") ON CONFLICT(id) DO UPDATE SET source = excluded.source"
+	if err := store.write([]string{statement}, errOut); err != nil {
+		return err
+	}
+	fmt.Fprintf(out, "registered plugin %s from %s; tesseract apply desktop enables it\n", id, source)
+	return nil
+}
+
+func unregisterPlugin(id string, out io.Writer, errOut io.Writer) error {
+	store, err := Open()
+	if err != nil {
+		return err
+	}
+	record, err := store.Load()
+	if err != nil {
+		return err
+	}
+	found := false
+	for _, row := range record.Plugins {
+		found = found || row.ID == id
+	}
+	if !found {
+		return fmt.Errorf("the record has no plugin %s", id)
+	}
+	if err := store.write([]string{"DELETE FROM shell_plugin WHERE id = " + appdb.Quote(id)}, errOut); err != nil {
+		return err
+	}
+	fmt.Fprintf(out, "unregistered plugin %s; Omarchy keeps it as it is\n", id)
 	return nil
 }
 

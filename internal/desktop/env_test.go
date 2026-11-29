@@ -50,6 +50,8 @@ case "$1 $2" in
   hooks font-set "$3" ;;
 "plugin list")
   cat "$STUB/plugins.json" 2>/dev/null || echo '[]' ;;
+"plugin add")
+  [[ ! -f $STUB/plugins-after-add.json ]] || cp "$STUB/plugins-after-add.json" "$STUB/plugins.json" ;;
 "hook install")
   mkdir -p "$HOME/.config/omarchy/hooks/$3.d"
   cp -- "$4" "$HOME/.config/omarchy/hooks/$3.d/$(basename -- "$4")" ;;
