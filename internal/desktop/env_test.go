@@ -19,13 +19,15 @@ fail="$STUB/fail-$1-$2"
 if [[ -f $fail ]]; then cat "$fail"; exit 1; fi
 case "$1 $2" in
 "theme set")
-  echo "$3" | tr '[:upper:]' '[:lower:]' | tr ' ' '-' >"$state/theme.name" ;;
+  echo "$3" | tr '[:upper:]' '[:lower:]' | tr ' ' '-' >"$state/theme.name"
+  [[ ! -f $STUB/theme-background ]] || ln -nsf "$STUB/theme-background" "$state/background" ;;
 "theme dir")
   if [[ -d $HOME/.config/omarchy/themes/$3 ]]; then echo "$HOME/.config/omarchy/themes/$3"; else echo "$STUB/omarchy-default/themes/$3"; fi ;;
 "theme install")
   name=$(basename -- "$3" .git | sed -E 's/^omarchy-//; s/-theme$//')
   mkdir -p "$HOME/.config/omarchy/themes/$name"
-  echo "$name" >"$state/theme.name" ;;
+  echo "$name" >"$state/theme.name"
+  [[ ! -f $STUB/theme-background ]] || ln -nsf "$STUB/theme-background" "$state/background" ;;
 "theme bg")
   [[ -f $4 ]] || { echo "File does not exist: $4" >&2; exit 1; }
   ln -nsf "$(realpath "$4")" "$state/background" ;;

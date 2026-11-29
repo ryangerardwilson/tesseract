@@ -73,6 +73,13 @@ features:
   tesseract musica
   musica
 
+  change the look through Omarchy, then record it; --from records where the theme installs from
+  # set theme <id> [--from <git-url>] | set font <name> | set background <path>
+  tesseract set theme tokyo-night
+  tesseract set theme ember --from https://github.com/example/omarchy-ember-theme.git
+  tesseract set font "JetBrainsMono Nerd Font"
+  tesseract set background ~/Pictures/sky.png
+
   record a Hyprland bind or layer rule; apply desktop renders it into ~/.config/hypr/tesseract.lua
   # register bind <chord> <command...> | register layer <namespace> <key=value...>
   tesseract register bind "SUPER + E" uwsm-app -- nautilus

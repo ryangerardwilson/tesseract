@@ -9,7 +9,8 @@ import (
 )
 
 // Usage lists the desktop command shapes.
-const Usage = "tesseract register bind <chord> <command...> | tesseract register layer <namespace> <rule...> | " +
+const Usage = "tesseract set theme <id> [--from <git-url>] | tesseract set font <name> | tesseract set background <path> | " +
+	"tesseract register bind <chord> <command...> | tesseract register layer <namespace> <rule...> | " +
 	"tesseract unregister bind <chord> | tesseract unregister layer <namespace> | " +
 	"tesseract list desktop | tesseract apply desktop | tesseract snapshot desktop"
 
@@ -20,7 +21,7 @@ func IsCommand(argv []string) bool {
 		return false
 	}
 	switch argv[0] {
-	case "register", "unregister":
+	case "set", "register", "unregister":
 		return true
 	case "list", "apply", "snapshot":
 		return argv[1] == "desktop"
@@ -47,6 +48,9 @@ func dispatch(argv []string, out io.Writer, errOut io.Writer) error {
 		case "snapshot":
 			return snapshotLook(out, errOut)
 		}
+	}
+	if len(argv) >= 3 && argv[0] == "set" {
+		return setLook(argv, out, errOut)
 	}
 	if len(argv) >= 3 && argv[0] == "register" {
 		return register(argv[1], argv[2], argv[3:], out, errOut)

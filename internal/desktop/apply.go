@@ -72,7 +72,12 @@ type step struct {
 }
 
 // applySteps make the machine match the record, in order.
+// Theme comes before background: omarchy theme set picks the theme's own
+// background, and the recorded one goes back on top.
 var applySteps = []step{
+	{name: "theme", run: applyTheme},
+	{name: "font", run: applyFont},
+	{name: "background", run: applyBackground},
 	{name: "hyprland", run: applyHyprland},
 }
 
