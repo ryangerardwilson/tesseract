@@ -203,6 +203,8 @@ esac
 		"--user reset-failed tesseract-restore.service tesseract-snapshot.service",
 		"--user start tesseract-restore.service",
 		"--user start tesseract-snapshot.timer",
+		"--user enable tesseract-display.service",
+		"--user restart tesseract-display.service",
 	} {
 		if !strings.Contains(commands, want) {
 			t.Fatalf("missing systemctl command %q in:\n%s", want, commands)
@@ -227,5 +229,14 @@ esac
 	}
 	if !strings.Contains(string(restore), "After=graphical-session-pre.target") {
 		t.Fatalf("restore service missing session PATH order:\n%s", restore)
+	}
+	display, err := os.ReadFile(filepath.Join(homeDir, ".config", "systemd", "user", "tesseract-display.service"))
+	if err != nil {
+		t.Fatalf("read display service: %v", err)
+	}
+	for _, want := range []string{"ExecStart=%h/.local/bin/tesseract display watch", "Restart=always", "PartOf=graphical-session.target", "ConditionEnvironment=HYPRLAND_INSTANCE_SIGNATURE", "WantedBy=graphical-session.target"} {
+		if !strings.Contains(string(display), want) {
+			t.Fatalf("display service missing %q:\n%s", want, display)
+		}
 	}
 }

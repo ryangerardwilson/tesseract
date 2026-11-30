@@ -20,7 +20,7 @@ import (
 	"github.com/ryangerardwilson/tesseract/internal/version"
 )
 
-const usage = "valid shape: tesseract open picker | tesseract open browser | tesseract reload bindings | tesseract restore sessions | tesseract snapshot sessions | tesseract attach session <name> | tesseract quickshell list | tesseract quickshell select <name> | tesseract km config | tesseract km apply | tesseract km status | tesseract musica | " + desktop.Usage + " | " + tool.Usage
+const usage = "valid shape: tesseract open picker | tesseract open browser | tesseract open space | tesseract reload bindings | tesseract restore sessions | tesseract snapshot sessions | tesseract attach session <name> | tesseract quickshell list | tesseract quickshell select <name> | tesseract space list | tesseract space new | tesseract space focus <workspace-id> <address> | tesseract space move <workspace-id> <address> | tesseract space close <workspace-id> | tesseract display watch | tesseract display status | tesseract display pin <workspace-id> | tesseract km config | tesseract km apply | tesseract km status | tesseract musica | " + desktop.Usage + " | " + tool.Usage
 
 const helpText = `tesseract
 tmux session picker and restore utility
@@ -42,6 +42,10 @@ features:
   # open browser
   tesseract open browser
 
+  open the hyprland navigator: workspaces left to right, each one's windows stacked front to back
+  # open space
+  tesseract open space
+
   clean tesseract-managed bindings from the live tmux server and reapply them
   # reload bindings
   tesseract reload bindings
@@ -62,6 +66,23 @@ features:
   # quickshell list | quickshell select <session_name>
   tesseract quickshell list
   tesseract quickshell select root
+
+  print the hyprland workspaces and their apps as JSON, focus one app, or move one window to a workspace
+  # space list | space focus <workspace_id> <address> | space move <workspace_id> <address>
+  tesseract space list
+  tesseract space focus 3 0x55d0000000d4
+  tesseract space move 2 0x55d0000000d4
+
+  add the workspace past the highest id and land on it, or close every app on one workspace gracefully
+  # space new | space close <workspace_id>
+  tesseract space new
+  tesseract space close 4
+
+  mirror the laptop on the external screen and keep it mirrored, print the pin or mirror, or pin a workspace to the external screen and pin it again to return to mirror
+  # display watch | display status | display pin <workspace_id>
+  tesseract display watch
+  tesseract display status
+  tesseract display pin 3
 
   edit, install, or inspect the managed keyd sticky-keys config; a successful km apply
   is recorded in the desktop record for restore desktop
@@ -167,20 +188,8 @@ func Run(argv []string, api *tmux.API, out io.Writer, errOut io.Writer) int {
 		fmt.Fprintln(errOut, "global actions must be used alone")
 		return 1
 	}
-	if len(argv) > 0 && argv[0] == "musica" {
-		return musicacli.Command(argv[1:], os.Stdin, out, errOut)
-	}
-	if argv[0] == "km" {
-		return runKM(argv[1:], api, out, errOut)
-	}
-	if len(argv) == 2 && argv[0] == "restore" && argv[1] == "desktop" {
-		return restoreDesktop(out, errOut)
-	}
-	if argv[0] == "tool" {
-		return tool.Run(argv[1:], out, errOut)
-	}
-	if desktop.IsCommand(argv) {
-		return desktop.Run(argv, out, errOut)
+	if code, ok := runFeature(argv, api, out, errOut); ok {
+		return code
 	}
 
 	if shouldPrepareTmux(argv) {
@@ -206,6 +215,29 @@ func Run(argv []string, api *tmux.API, out io.Writer, errOut io.Writer) int {
 		return 1
 	}
 	return 0
+}
+
+// runFeature handles commands that do not prepare tmux. ok is false when
+// argv belongs to the session commands.
+func runFeature(argv []string, api *tmux.API, out io.Writer, errOut io.Writer) (int, bool) {
+	switch {
+	case argv[0] == "musica":
+		return musicacli.Command(argv[1:], os.Stdin, out, errOut), true
+	case argv[0] == "km":
+		return runKM(argv[1:], api, out, errOut), true
+	case isSpaceCommand(argv):
+		return runSpace(argv, api, out, errOut), true
+	case isDisplayCommand(argv):
+		return runDisplay(argv, out, errOut), true
+	case len(argv) == 2 && argv[0] == "restore" && argv[1] == "desktop":
+		return restoreDesktop(out, errOut), true
+	case argv[0] == "tool":
+		return tool.Run(argv[1:], out, errOut), true
+	case desktop.IsCommand(argv):
+		return desktop.Run(argv, out, errOut), true
+	default:
+		return 0, false
+	}
 }
 
 func RunInvoked(argv0 string, argv []string, api *tmux.API, out io.Writer, errOut io.Writer) int {

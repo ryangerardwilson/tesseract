@@ -99,8 +99,17 @@ tesseract
 tesseract help
 tesseract open picker
 tesseract open browser
+tesseract open space
 tesseract quickshell list
 tesseract quickshell select root
+tesseract space list
+tesseract space new
+tesseract space focus 3 0x55d0000000d4
+tesseract space move 2 0x55d0000000d4
+tesseract space close 4
+tesseract display status
+tesseract display pin 3
+tesseract display watch
 tesseract reload bindings
 tesseract restore sessions
 tesseract snapshot sessions
@@ -210,6 +219,173 @@ Core actions:
 Outside tmux, `l` attaches to the selected session. Inside tmux, it switches the current client to that session.
 In the managed `index` session, the picker stays running in its original tmux pane after a switch and refreshes the session list, so ordering is updated when you jump back to it later.
 Sessions with actively working AI panes (Codex or Grok Build) show the same compact animated pulse used in `loc`.
+
+### Space Navigator
+
+```bash
+tesseract open space
+tesseract space list
+tesseract space new
+tesseract space focus 3 0x55d0000000d4
+tesseract space move 2 0x55d0000000d4
+tesseract space close 4
+```
+
+`tesseract open space` opens a Quickshell overlay that shows the Hyprland
+desktop as an atom with two axes. X is the normal workspaces (positive ids), by
+id; `special:` workspaces are not on it. The selected workspace is the nucleus,
+a glowing glass sphere at the centre with its number on it, and the other
+workspaces are smaller spheres on one orbit around it, seen nearly edge-on:
+lower ids to the left, higher ids to the right, smaller and dimmer as the orbit
+turns away. Z is the windows of the selected workspace, electrons on concentric
+shells around the nucleus: the front app's shell is the tight, bright one,
+each deeper app's shell is wider and dimmer, and each shell carries one
+satellite with its window's class and title. A window is an app of the one
+workspace its `workspace.id` names, so a pinned window is not repeated on every
+workspace. Hidden and unmapped windows are not apps.
+
+Apps are ordered by `focusHistoryID` from `hyprctl clients -j`, compared only
+among the windows of one workspace: the lowest value, the window that workspace
+focused most recently, is the front app.
+
+Core actions:
+
+- `h` / `l` or left / right: turn the orbit so the workspace on the left or right swings to the front and becomes the nucleus, at its front app
+- `k` or up: step one shell inward, toward the front app
+- `j` or down: step one shell outward, to the next deeper app; the shells ease inward until it is the tight, bright one
+- `enter` or Ctrl+M: the chosen satellite rushes toward you, the overlay closes, and that workspace and window are focused once the overlay's layer is gone
+- `s`: pick up the lit app; the carried electron grows brighter on its tight shell
+- while carrying, `h` / `l`: carry it to the workspace on the left or right, which swings to the front with the carried electron lit on its tight shell, as its front app
+- while carrying, `j` / `k`: carry it one shell deeper or one shell toward the front; the other apps keep their order, and both wrap
+- while carrying, `s`: put it down; in a new place, the overlay closes and moves the window through `tesseract space move`
+- while carrying, `q` or `esc`: put the picture back where it was before the first `s` and dispatch nothing; `enter` and Ctrl+M do nothing
+- `n`: add the workspace one past the highest id and select it; the overlay closes and you land on it through `tesseract space new`, and no window moves
+- `d`, then `d` again within about 400 ms: close the selected workspace; it leaves the orbit, the overlay closes, and `tesseract space close` asks each of its apps to close. A single `d`, Ctrl+D, a held `d`, or a `d` before another key closes nothing, and that key still does its job. `n` and `d` do nothing while carrying, and `dd` does nothing when only one workspace is left
+- `c`: pin the selected workspace to the external screen, which stops mirroring the laptop and shows that workspace while the laptop switches workspaces; `c` on the pinned workspace returns the screen to the mirror, and `c` on another workspace moves the pin to it. The overlay stays open, and the headline of the pinned workspace ends in `ON EXTERNAL SCREEN`. With no external screen connected, with Shift, Ctrl, Alt, or Super held, while carrying, or while the `?` modal is open, `c` pins nothing. See [External Screen](#external-screen)
+- `q` or `esc`: close and leave the desktop as it was
+- `?`: open a modal that lists these keys, with the `SHIFT` keys while an app is carried; a second `?` closes it. No key legend is painted at rest. While it is open, `esc` closes the whole menu and every other key does nothing. The terminal navigator shows its key footer only after `?`, and a second `?` hides it
+
+The overlay opens with the camera falling in toward the nucleus while the
+orbit settles out of a slow spin onto the active workspace. It draws its
+spheres and rings with Qt Quick shapes and does not need Qt Quick 3D.
+Moving and carrying never change anything; `enter`, Ctrl+M, the second `s`,
+`n`, `c`, and `dd` are the only changes. A window put down at the front of another workspace is moved
+with one dispatch. Put down behind another window, or in a new place on its
+own workspace, it is moved and then focused, so it lands on top:
+`/usr/share/hypr` documents no arguments for a z-order dispatcher. The
+overlay reads the space from `tesseract space list`, focuses through
+`tesseract space focus`, moves through `tesseract space move`, adds through
+`tesseract space new`, closes through `tesseract space close`, and pins
+through `tesseract display pin`; it never
+runs `hyprctl` itself. If the overlay cannot
+run, `tesseract open space` opens the same navigator in the terminal, with the
+same keys except `c`, which only the overlay takes.
+
+The navigator is one component, `quickshell/space-navigator/SpaceNavigator.qml`.
+It owns the space, the selection, the keys, and the commands, and `SpaceStage`
+only draws. The overlay's `shell.qml` hosts it in a full-screen panel, and
+another Quickshell shell can host the same component: the host names the
+tesseract binary, calls `open()`, passes it the keys, hides its own window on
+`hideRequested()`, and closes on `finished()` and `closeRequested()`. A host
+with its own backdrop can clear the black void with `voidOpacity`. Bare `m` is
+not a navigator key, so a host can bind it.
+
+`tesseract space list` prints the space as JSON. `active` is the active
+workspace when it is on the X axis.
+
+```json
+{
+  "workspaces": [
+    {
+      "id": 3,
+      "name": "3",
+      "layers": [
+        {"address": "0x55d0000000d4", "class": "omarchy-terminal", "title": "Terminal"},
+        {"address": "0x55d0000000c3", "class": "org.pwmt.zathura", "title": "book.pdf"}
+      ]
+    }
+  ],
+  "active": 3
+}
+```
+
+`tesseract space focus <workspace-id> <address>` checks that the address is
+still an app of that workspace, then runs
+`hyprctl dispatch 'hl.dsp.focus({ workspace = "<workspace-id>" })'` and
+`hyprctl dispatch 'hl.dsp.focus({ window = "address:<address>" })'`. It never
+moves a window.
+
+`tesseract space move <workspace-id> <address>` checks that the address is
+still an app, then runs one dispatch,
+`hyprctl dispatch 'hl.dsp.window.move({ workspace = "<workspace-id>", window = "address:<address>" })'`.
+A window already on that workspace is not moved.
+
+`tesseract space new` focuses the workspace one past the highest positive id,
+`hyprctl dispatch 'hl.dsp.focus({ workspace = "<id>" })'`, which Hyprland
+creates on focus. Free ids below the highest are not reused, and no window
+moves.
+
+`tesseract space close <workspace-id>` lists the space afresh and sends each
+app on that workspace one graceful close,
+`hyprctl dispatch 'hl.dsp.window.close({ window = "address:<address>" })'`,
+front app first. It never kills, never sends a second close, and refuses the
+only workspace and a workspace off the X axis. When the closed workspace was
+the active one and no window is left on it after about 1.5 s, it focuses the
+next lower workspace, or else the next higher, so Hyprland drops the empty
+one. An app that stays, such as one asking to save, keeps the workspace
+focused. The navigator runs both commands only after its layer is gone, so a
+save dialog can take the keyboard.
+
+## External Screen
+
+```bash
+tesseract display watch
+tesseract display status
+tesseract display pin 3
+```
+
+tesseract owns what the external screen shows. The connectors are `HDMI-A-1`,
+`DP-1`, and `DP-2`, and the laptop panel is `eDP-1`.
+
+By default each external output mirrors the laptop: preferred mode, auto
+position, scale 1, `mirror = "eDP-1"`. Hyprland mirrors a whole output and
+cannot mirror one workspace while the laptop shows another, so a pin is a
+separate head. `tesseract display pin <workspace-id>` is the navigator's `c`:
+
+- with no external output connected, it changes nothing
+- with no workspace pinned, the first connected external output stops
+  mirroring and becomes that workspace's monitor, any other connected external
+  output mirrors that first one, and focus returns to the laptop. The
+  workspace is bound to the head with a persistent workspace rule, so a
+  workspace switch on the laptop does not pull it back
+- on the pinned workspace, it clears the pin and restores the mirror
+- on another workspace, it moves the pin there and sends the workspace that
+  was pinned back to the laptop
+
+It prints `pin <workspace-id>` or `mirror`, which is also what
+`tesseract display status` prints. The pin is runtime state in
+`$XDG_RUNTIME_DIR/tesseract-display/pin`, so a reboot starts in the mirror.
+
+`tesseract display watch` applies the pin, or the mirror with no pin, when it
+starts, and again about a quarter of a second after Hyprland reports
+`monitoradded`, `monitorremoved`, or `configreloaded` on its event socket: a
+config reload drops every rule the watcher stated. With no pin it states the
+mirror for all three connectors, so a screen plugged in later mirrors at once.
+When Hyprland reports `changeworkspaceid` for the pinned workspace, the pin
+follows it to the new id. The installed `tesseract-display.service` runs the
+watcher for the graphical session.
+
+Hyprland's Lua config refuses `hyprctl keyword`, so every rule goes through
+`hyprctl eval`:
+
+```lua
+hl.monitor({ output = "HDMI-A-1", mode = "preferred", position = "auto", scale = 1, mirror = "eDP-1" })
+hl.monitor({ output = "HDMI-A-1", mode = "preferred", position = "auto", scale = 1, mirror = "" })
+hl.workspace_rule({ workspace = "3", monitor = "HDMI-A-1", persistent = true })
+hl.workspace_rule({ workspace = "3" }):set_enabled(false)
+```
+
+The Hyprland config itself keeps only the laptop panel's rule.
 
 ## Automatic Restore
 

@@ -22,9 +22,10 @@ func TestPackagesImportOnlyWhatTheirRuleAllows(t *testing.T) {
 		"cmd/tesseract":              {"internal/cli"},
 		"internal/appdb":             nil,
 		"internal/assets":            {""},
-		"internal/browser":           {"internal/quickshell", "internal/snapshot", "internal/tmux"},
-		"internal/cli":               {"internal/assets", "internal/browser", "internal/desktop", "internal/keyd", "internal/musica/cli", "internal/quickshell", "internal/snapshot", "internal/tmux", "internal/tool", "internal/version"},
+		"internal/browser":           {"internal/quickshell", "internal/snapshot", "internal/space", "internal/tmux"},
+		"internal/cli":               {"internal/assets", "internal/browser", "internal/desktop", "internal/display", "internal/keyd", "internal/musica/cli", "internal/quickshell", "internal/snapshot", "internal/space", "internal/spacenav", "internal/tmux", "internal/tool", "internal/version"},
 		"internal/desktop":           {"internal/appdb"},
+		"internal/display":           nil,
 		"internal/keyd":              nil,
 		"internal/musica/app":        {"internal/musica/config", "internal/musica/download", "internal/musica/library", "internal/musica/player", "internal/musica/session", "internal/musica/store", "internal/musica/visualizer"},
 		"internal/musica/cli":        {"internal/musica/app", "internal/musica/config", "internal/musica/download", "internal/musica/session", "internal/musica/store", "internal/version"},
@@ -37,6 +38,8 @@ func TestPackagesImportOnlyWhatTheirRuleAllows(t *testing.T) {
 		"internal/musica/visualizer": nil,
 		"internal/quickshell":        {"internal/assets", "internal/snapshot", "internal/tmux"},
 		"internal/snapshot":          {"internal/appdb", "internal/tmux"},
+		"internal/space":             nil,
+		"internal/spacenav":          {"internal/browser", "internal/space"},
 		"internal/tmux":              nil,
 		"internal/tool":              {"internal/appdb"},
 		"internal/version":           nil,
@@ -46,6 +49,7 @@ func TestPackagesImportOnlyWhatTheirRuleAllows(t *testing.T) {
 	// The terminal browser and the musica player may use a UI framework.
 	thirdPartyImporters := map[string]bool{
 		"internal/browser":         true,
+		"internal/spacenav":        true,
 		"internal/musica/app":      true,
 		"internal/musica/download": true,
 	}

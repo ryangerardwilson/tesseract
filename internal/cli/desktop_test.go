@@ -51,7 +51,7 @@ esac`,
 	}
 }
 
-func runCLI(t *testing.T, argv ...string) (int, string) {
+func runDesktopCLI(t *testing.T, argv ...string) (int, string) {
 	t.Helper()
 	var out, errOut bytes.Buffer
 	api := tmux.NewAPI(map[string]string{"HOME": os.Getenv("HOME"), "PATH": os.Getenv("PATH")})
@@ -81,11 +81,11 @@ func TestKMApplyRecordsTheConfigAfterItSucceeds(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if code, output := runCLI(t, "km", "apply"); code != 0 {
+	if code, output := runDesktopCLI(t, "km", "apply"); code != 0 {
 		t.Fatalf("km apply: %d %s", code, output)
 	}
 
-	if _, output := runCLI(t, "list", "desktop"); !strings.Contains(output, "setting\tkeyd_config\t22 bytes") {
+	if _, output := runDesktopCLI(t, "list", "desktop"); !strings.Contains(output, "setting\tkeyd_config\t22 bytes") {
 		t.Fatalf("km apply was not recorded: %q", output)
 	}
 }
@@ -97,7 +97,7 @@ func TestRestoreDesktopEndsWithKMApplyAndWritesAMissingKeydConfig(t *testing.T) 
 		{"set", "font", "Hack"},
 		{"register", "bind", "SUPER + E", "nautilus"},
 	} {
-		if code, output := runCLI(t, argv...); code != 0 {
+		if code, output := runDesktopCLI(t, argv...); code != 0 {
 			t.Fatalf("%v: %d %s", argv, code, output)
 		}
 	}
@@ -107,7 +107,7 @@ func TestRestoreDesktopEndsWithKMApplyAndWritesAMissingKeydConfig(t *testing.T) 
 	if err := os.WriteFile(keydConfigPath(), []byte("[main]\ncapslock = esc\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if code, output := runCLI(t, "km", "apply"); code != 0 {
+	if code, output := runDesktopCLI(t, "km", "apply"); code != 0 {
 		t.Fatalf("km apply: %d %s", code, output)
 	}
 	if err := os.Remove(keydConfigPath()); err != nil {
@@ -115,7 +115,7 @@ func TestRestoreDesktopEndsWithKMApplyAndWritesAMissingKeydConfig(t *testing.T) 
 	}
 	start := len(calls())
 
-	code, output := runCLI(t, "restore", "desktop")
+	code, output := runDesktopCLI(t, "restore", "desktop")
 
 	if code != 0 {
 		t.Fatalf("restore desktop: %d %s", code, output)
@@ -147,14 +147,14 @@ func TestRestoreDesktopKeepsAnExistingKeydConfig(t *testing.T) {
 	if err := os.WriteFile(keydConfigPath(), []byte("[main]\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if code, output := runCLI(t, "km", "apply"); code != 0 {
+	if code, output := runDesktopCLI(t, "km", "apply"); code != 0 {
 		t.Fatalf("km apply: %d %s", code, output)
 	}
 	if err := os.WriteFile(keydConfigPath(), []byte("# edited on this machine\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
-	if code, output := runCLI(t, "restore", "desktop"); code != 0 {
+	if code, output := runDesktopCLI(t, "restore", "desktop"); code != 0 {
 		t.Fatalf("restore desktop: %d %s", code, output)
 	}
 
@@ -168,7 +168,7 @@ func TestRestoreDesktopKeepsAnExistingKeydConfig(t *testing.T) {
 
 func TestRestoreDesktopStopsBeforeKMApplyWhenTheFontIsMissing(t *testing.T) {
 	_, calls := restoreStubs(t)
-	if code, output := runCLI(t, "set", "font", "Comic Mono"); code != 0 {
+	if code, output := runDesktopCLI(t, "set", "font", "Comic Mono"); code != 0 {
 		t.Fatalf("set font: %d %s", code, output)
 	}
 	if err := os.MkdirAll(filepath.Dir(keydConfigPath()), 0o755); err != nil {
@@ -178,7 +178,7 @@ func TestRestoreDesktopStopsBeforeKMApplyWhenTheFontIsMissing(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	code, output := runCLI(t, "restore", "desktop")
+	code, output := runDesktopCLI(t, "restore", "desktop")
 
 	if code == 0 || !strings.Contains(output, `"Comic Mono" is not installed`) {
 		t.Fatalf("restore desktop: %d %s", code, output)
@@ -201,7 +201,7 @@ func TestToolCommandsDoNotReachTheDesktop(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	code, out := runCLI(t, "tool", "set", "codex", "theme", "ansi")
+	code, out := runDesktopCLI(t, "tool", "set", "codex", "theme", "ansi")
 
 	if code != 0 {
 		t.Fatalf("tool set exited %d: %s", code, out)
@@ -222,7 +222,7 @@ func TestToolCommandsDoNotReachTheDesktop(t *testing.T) {
 func TestSetThemeForAToolIsNotADesktopShape(t *testing.T) {
 	root := desktopEnv(t)
 
-	code, out := runCLI(t, "set", "codex", "theme", "ansi")
+	code, out := runDesktopCLI(t, "set", "codex", "theme", "ansi")
 
 	if code == 0 {
 		t.Fatalf("set codex theme exited 0: %s", out)
