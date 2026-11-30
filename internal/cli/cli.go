@@ -17,7 +17,7 @@ import (
 	"github.com/ryangerardwilson/tesseract/internal/version"
 )
 
-const usage = "valid shape: tesseract open picker | tesseract open browser | tesseract open space | tesseract reload bindings | tesseract restore sessions | tesseract snapshot sessions | tesseract attach session <name> | tesseract quickshell list | tesseract quickshell select <name> | tesseract space list | tesseract space new | tesseract space focus <workspace-id> <address> | tesseract space move <workspace-id> <address> | tesseract space close <workspace-id> | tesseract km config | tesseract km apply | tesseract km status"
+const usage = "valid shape: tesseract open picker | tesseract open browser | tesseract open space | tesseract reload bindings | tesseract restore sessions | tesseract snapshot sessions | tesseract attach session <name> | tesseract quickshell list | tesseract quickshell select <name> | tesseract space list | tesseract space new | tesseract space focus <workspace-id> <address> | tesseract space move <workspace-id> <address> | tesseract space close <workspace-id> | tesseract display watch | tesseract display status | tesseract display pin <workspace-id> | tesseract km config | tesseract km apply | tesseract km status"
 
 const helpText = `tesseract
 tmux session picker and restore utility
@@ -75,6 +75,12 @@ features:
   tesseract space new
   tesseract space close 4
 
+  mirror the laptop on the external screen and keep it mirrored, print the pin or mirror, or pin a workspace to the external screen and pin it again to return to mirror
+  # display watch | display status | display pin <workspace_id>
+  tesseract display watch
+  tesseract display status
+  tesseract display pin 3
+
   edit, install, or inspect the managed keyd sticky-keys config
   # km config | km apply | km status
   tesseract km config
@@ -121,6 +127,9 @@ func Run(argv []string, api *tmux.API, out io.Writer, errOut io.Writer) int {
 	}
 	if isSpaceCommand(argv) {
 		return runSpace(argv, api, out, errOut)
+	}
+	if isDisplayCommand(argv) {
+		return runDisplay(argv, out, errOut)
 	}
 
 	if shouldPrepareTmux(argv) {

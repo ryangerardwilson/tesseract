@@ -3,7 +3,8 @@ import Quickshell.Io
 
 // SpaceNavigator owns the navigator: the space it reads through `space
 // list`, the selection and the carried window, the keys, and the focus and
-// move commands. SpaceStage only draws it. A shell hosts it: the `tesseract
+// move commands. It pins a workspace to the external screen through `display
+// pin`. SpaceStage only draws it. A shell hosts it: the `tesseract
 // open space` overlay fills its panel with it, and another Quickshell shell
 // can stand it in part of its own surface. The host names the binary, calls
 // open() when the navigator shows, passes it the keys, unmaps its window on
@@ -36,6 +37,13 @@ Item {
     property var carried: null
     property var carriedFrom: null
     readonly property bool carrying: carried !== null
+    // The ? modal lists the navigator's keys; a second ? closes it. No
+    // legend is painted at rest. While it is open, Escape closes the whole
+    // menu and no other key does anything.
+    property bool keysShown: false
+    // The workspace pinned to the external screen, 0 while that screen
+    // mirrors the laptop. `display status` and `display pin` print it.
+    property int screenPin: 0
     // The space as the picture shows it: with a window carried, as if it
     // were put down at the selected workspace and layer.
     readonly property var shownWorkspaces: carrying ? carriedSpace(workspaces, carried, column, chosenLayer) : workspaces
@@ -53,9 +61,11 @@ Item {
     // Escape or q with no window carried.
     signal closeRequested()
 
-    // open reads the space; the picture opens once it is read.
+    // open reads the space and the pin; the picture opens once the space is
+    // read.
     function open() {
         lister.running = true;
+        pinReader.running = true;
     }
 
     // place is where the selection rests: the workspace id and the lit app's
@@ -85,13 +95,16 @@ Item {
     }
 
     // cancel drops a carried window, or with no window carried asks the host
-    // to close.
+    // to close. With the ? modal open it asks the host to close either way;
+    // a carried window was never seen by Hyprland.
     function cancel() {
         if (navigator.confirming)
             return ;
 
         closeArm.stop();
-        if (navigator.carrying)
+        if (navigator.keysShown)
+            navigator.closeRequested();
+        else if (navigator.carrying)
             navigator.cancelCarry();
         else
             navigator.closeRequested();
@@ -273,6 +286,25 @@ Item {
         navigator.startAfterUnmap(navigator.commandAfterUnmap("new"));
     }
 
+    // pinWorkspace pins the selected workspace to the external screen, moves
+    // the pin to it from another workspace, or, on the pinned workspace,
+    // returns the screen to the mirror. `tesseract display pin` decides
+    // which, and changes nothing with no external screen connected. The
+    // navigator stays open. A carried window pins nothing.
+    function pinWorkspace() {
+        if (navigator.carrying || navigator.loading || pinner.running || !navigator.selectedWorkspace)
+            return ;
+
+        pinner.command = [navigator.command, "display", "pin", String(navigator.selectedWorkspace.id)];
+        pinner.running = true;
+    }
+
+    // applyPin reads "pin <workspace-id>" or "mirror".
+    function applyPin(text) {
+        const words = String(text).trim().split(" ");
+        navigator.screenPin = words[0] === "pin" ? (parseInt(words[1]) || 0) : 0;
+    }
+
     // pressClose arms dd on a first d and closes the selected workspace on a
     // second d within closeArm's 400 ms. A d that only repeats while held,
     // a carried window, or one workspace on the orbit closes nothing.
@@ -368,6 +400,11 @@ Item {
         return event.key === Qt.Key_Return || event.key === Qt.Key_Enter || (event.key === Qt.Key_M && (event.modifiers & Qt.ControlModifier));
     }
 
+    // A bare ?: Shift makes it, and Ctrl, Alt, and Super keep it.
+    function isKeysKey(event) {
+        return event.text === "?" && (event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)) === 0;
+    }
+
     // A key with no Ctrl, Alt, Shift, or Super held.
     function isBareKey(event, key) {
         const held = Qt.ControlModifier | Qt.AltModifier | Qt.ShiftModifier | Qt.MetaModifier;
@@ -375,10 +412,12 @@ Item {
     }
 
     // handleKey takes the navigator's keys. Ctrl+M is Enter and is checked
-    // before s, so it never shifts. Bare n adds a workspace and bare dd
-    // closes the selected one; any other key forgets a waiting d first and
-    // then does its own job. Bare m is not a navigator key: it stays
-    // unaccepted, so a host can bind it.
+    // before s, so it never shifts. Bare n adds a workspace, bare c pins the
+    // selected one to the external screen, and bare dd closes it; any other
+    // key forgets a waiting d first and then does its own job. Bare m is not a navigator key: it stays
+    // unaccepted, so a host can bind it. A bare ? opens and closes the keys;
+    // while they show, Escape closes the whole menu and every other key does
+    // nothing.
     function handleKey(event) {
         event.accepted = true;
         if (navigator.confirming)
@@ -388,7 +427,13 @@ Item {
         if (!closing)
             closeArm.stop();
 
-        if (navigator.isEscapeKey(event) || event.key === Qt.Key_Q)
+        if (navigator.isKeysKey(event))
+            navigator.keysShown = !navigator.keysShown;
+        else if (navigator.keysShown) {
+            if (navigator.isEscapeKey(event))
+                navigator.cancel();
+
+        } else if (navigator.isEscapeKey(event) || event.key === Qt.Key_Q)
             navigator.cancel();
         else if (navigator.isReturnKey(event))
             navigator.confirm();
@@ -396,6 +441,8 @@ Item {
             navigator.carry();
         else if (navigator.isBareKey(event, Qt.Key_N))
             navigator.addWorkspace();
+        else if (navigator.isBareKey(event, Qt.Key_C))
+            navigator.pinWorkspace();
         else if (closing)
             navigator.pressClose(event.isAutoRepeat);
         else if (event.key === Qt.Key_Left || event.key === Qt.Key_H)
@@ -423,6 +470,31 @@ Item {
 
         stdout: StdioCollector {
             onStreamFinished: navigator.applyList(this.text)
+        }
+
+    }
+
+    Process {
+        id: pinReader
+
+        running: false
+        command: [navigator.command, "display", "status"]
+
+        stdout: StdioCollector {
+            onStreamFinished: navigator.applyPin(this.text)
+        }
+
+    }
+
+    // `display pin` runs while the navigator stays open, and prints where
+    // the external screen stands afterwards.
+    Process {
+        id: pinner
+
+        running: false
+
+        stdout: StdioCollector {
+            onStreamFinished: navigator.applyPin(this.text)
         }
 
     }
@@ -460,6 +532,8 @@ Item {
         layerSteps: navigator.layerSteps
         loading: navigator.loading
         carrying: navigator.carrying
+        keysShown: navigator.keysShown
+        screenPin: navigator.screenPin
         onRushed: navigator.focusChosen()
     }
 

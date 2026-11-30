@@ -24,6 +24,13 @@ Item {
     // A window is carried. It is the selected layer, and it keeps the tight
     // shell, brighter, while the other layers ease past it.
     property bool carrying: false
+    // The ? modal is open. It lists the keys the footer used to paint: the
+    // carrying keys while a window is carried.
+    property bool keysShown: false
+    // The workspace pinned to the external screen, 0 while it mirrors.
+    property int screenPin: 0
+    readonly property string restKeys: "H L  WORKSPACE      K J  APP      ENTER  FOCUS      N  NEW      DD  CLOSE      C  PIN TO EXTERNAL SCREEN, AGAIN FOR MIRROR      Q  CLOSE"
+    readonly property string carryKeys: "SHIFT      H L  WORKSPACE      K J  APP      S  PUT DOWN      Q  CANCEL"
     // The carried layout holds until the picture rests after a carry ends,
     // so a cancel eases back instead of jumping.
     property bool pinned: false
@@ -132,10 +139,11 @@ Item {
     function headline() {
         if (stage.selectedWorkspace) {
             const name = "WORKSPACE " + String(stage.selectedWorkspace.name || stage.selectedWorkspace.id).toUpperCase();
+            const screen = stage.selectedWorkspace.id === stage.screenPin ? "   ·   ON EXTERNAL SCREEN" : "";
             if (stage.layerCount === 0)
-                return name + "   ·   NO APPS";
+                return name + "   ·   NO APPS" + screen;
 
-            return name + "   ·   APP " + (stage.chosenLayer + 1) + " / " + stage.layerCount;
+            return name + "   ·   APP " + (stage.chosenLayer + 1) + " / " + stage.layerCount + screen;
         }
         return stage.loading ? "READING HYPRLAND" : "NO WORKSPACES";
     }
@@ -564,17 +572,42 @@ Item {
         font.letterSpacing: 1.5 * eye.unit
     }
 
-    Text {
-        anchors.horizontalCenter: parent.horizontalCenter
-        anchors.bottom: parent.bottom
-        anchors.bottomMargin: Math.round(24 * eye.unit)
-        text: stage.carrying ? "SHIFT      H L  WORKSPACE      K J  APP      S  PUT DOWN      Q  CANCEL" : "H L  WORKSPACE      K J  APP      ENTER  FOCUS      N  NEW      DD  CLOSE      Q  CLOSE"
-        textFormat: Text.PlainText
-        color: stage.carrying ? "#bdbdbd" : "#5c5c5c"
-        opacity: stage.rushFade
-        font.family: "JetBrainsMono Nerd Font"
-        font.pixelSize: Math.round(9 * eye.unit)
-        font.weight: Font.Bold
+    // The ? modal: the footer's old words, one key to a line, quiet and
+    // white over the picture.
+    Rectangle {
+        visible: stage.keysShown
+        anchors.centerIn: parent
+        width: keyColumn.implicitWidth + Math.round(48 * eye.unit)
+        height: keyColumn.implicitHeight + Math.round(36 * eye.unit)
+        color: Qt.rgba(0, 0, 0, 0.82)
+        border.color: Qt.rgba(1, 1, 1, 0.5)
+        border.width: 1
+        z: 20000000
+
+        Column {
+            id: keyColumn
+
+            anchors.centerIn: parent
+            spacing: Math.round(5 * eye.unit)
+
+            Repeater {
+                model: (stage.carrying ? stage.carryKeys : stage.restKeys).split("      ")
+
+                Text {
+                    required property string modelData
+
+                    text: modelData
+                    textFormat: Text.PlainText
+                    color: "#ffffff"
+                    font.family: "JetBrainsMono Nerd Font"
+                    font.pixelSize: Math.round(11 * eye.unit)
+                    font.weight: Font.Bold
+                }
+
+            }
+
+        }
+
     }
 
     // The orbit turns with an ease in and out, and a turn that is retargeted

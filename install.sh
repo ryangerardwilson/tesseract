@@ -18,6 +18,7 @@ SYSTEMD_USER_DIR="$HOME/.config/systemd/user"
 TM_RESTORE_SERVICE="$SYSTEMD_USER_DIR/tesseract-restore.service"
 TM_SNAPSHOT_SERVICE="$SYSTEMD_USER_DIR/tesseract-snapshot.service"
 TM_SNAPSHOT_TIMER="$SYSTEMD_USER_DIR/tesseract-snapshot.timer"
+TM_DISPLAY_SERVICE="$SYSTEMD_USER_DIR/tesseract-display.service"
 
 usage() {
   cat <<EOF
@@ -183,6 +184,23 @@ Unit=tesseract-snapshot.service
 [Install]
 WantedBy=timers.target
 EOF
+
+  cat > "$TM_DISPLAY_SERVICE" <<EOF
+[Unit]
+Description=Mirror the laptop on the external screen or keep the pinned workspace there
+# The watcher reads Hyprland's event socket, which the session environment names.
+After=graphical-session.target
+PartOf=graphical-session.target
+ConditionEnvironment=HYPRLAND_INSTANCE_SIGNATURE
+
+[Service]
+ExecStart=%h/.local/bin/tesseract display watch
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=graphical-session.target
+EOF
 }
 
 activate_systemd_user_units() {
@@ -195,6 +213,8 @@ activate_systemd_user_units() {
   systemctl --user reset-failed tesseract-restore.service tesseract-snapshot.service >/dev/null 2>&1 || true
   systemctl --user start tesseract-restore.service >/dev/null 2>&1 || true
   systemctl --user start tesseract-snapshot.timer >/dev/null 2>&1 || true
+  systemctl --user enable tesseract-display.service >/dev/null 2>&1 || true
+  systemctl --user restart tesseract-display.service >/dev/null 2>&1 || true
 }
 
 finalize_install() {
