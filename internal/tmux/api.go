@@ -1024,15 +1024,36 @@ func isClaudeProcess(process ProcessInfo) bool {
 }
 
 func isGrokProcess(process ProcessInfo) bool {
-	if process.Comm == "grok" {
+	if process.Comm == "grok" || isAgentHostName(process.Comm) {
 		return true
 	}
-	args := process.Args
-	return strings.Contains(args, " grok ") ||
+	args := strings.TrimSpace(process.Args)
+	if args == "" {
+		return false
+	}
+	// Grok Build 2 is the agent-host binary. Launched as grok, argv is the
+	// symlink path and ps has no trailing space after it. Launched as agent,
+	// the path stays under ~/.grok/bin.
+	if strings.Contains(args, " grok ") ||
 		strings.Contains(args, "/grok ") ||
+		strings.HasSuffix(args, "/grok") ||
 		strings.Contains(args, "grok-build") ||
 		strings.Contains(args, "grok --resume") ||
-		strings.Contains(args, ".grok/sessions")
+		strings.Contains(args, ".grok/sessions") ||
+		strings.Contains(args, "/.grok/bin/") {
+		return true
+	}
+	base := args
+	if i := strings.IndexAny(args, " \t"); i >= 0 {
+		base = args[:i]
+	}
+	return isAgentHostName(filepath.Base(base))
+}
+
+// isAgentHostName matches the unified CLI executable. ps truncates comm to
+// 15 characters, so agent-host-2.0.7 is recorded as agent-host-2.0.
+func isAgentHostName(name string) bool {
+	return name == "agent-host" || strings.HasPrefix(name, "agent-host-")
 }
 
 var c3poScreens = map[string]bool{

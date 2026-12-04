@@ -83,6 +83,37 @@ func TestSetGrokVimChangesOnlyThatLine(t *testing.T) {
 	env.noDecoyInRecord()
 }
 
+func TestSetGrokVimKeepsUnifiedChannelTable(t *testing.T) {
+	env := newEnv(t)
+	const unified = `[cli]
+channel = "unified"
+installer = "internal"
+
+[ui]
+vim_mode = true
+max_thoughts_width = 120
+theme = "terminal"
+
+[features]
+terminal_theme = true
+
+[cli.channels.unified]
+binary = "agent-host"
+sources = [
+    { url = "https://x.ai/cli/unified", auth = "anonymous" },
+    { url = "https://storage.googleapis.com/grok-build-public-artifacts/cli/unified", auth = "anonymous" },
+]
+`
+	env.write(grokConfig, unified)
+
+	env.mustRun("set", "grok", "vim", "off")
+
+	want := strings.Replace(unified, "vim_mode = true\n", "vim_mode = false\n", 1)
+	if got := env.read(grokConfig); got != want {
+		t.Fatalf("config.toml:\n%s\nwant:\n%s", got, want)
+	}
+}
+
 func TestSetGrokThemeKeepsTheLineComment(t *testing.T) {
 	env := newEnv(t)
 

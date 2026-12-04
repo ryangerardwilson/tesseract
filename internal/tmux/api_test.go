@@ -354,6 +354,33 @@ func TestIsClaudeProcess(t *testing.T) {
 	}
 }
 
+func TestIsGrokProcess(t *testing.T) {
+	recognized := []ProcessInfo{
+		{Comm: "grok", Args: "/home/user/.local/bin/grok"},
+		{Comm: "grok"},
+		{Comm: "agent-host-2.0."},
+		{Comm: "bash", Args: "/home/user/.local/bin/grok"},
+		{Comm: "bash", Args: "/home/user/.grok/bin/agent"},
+		{Comm: "bash", Args: "/home/user/.grok/downloads/agent-host-2.0.7-linux-x86_64"},
+		{Comm: "bash", Args: "grok --resume 01a00000-0000-7000-8000-000000000001"},
+	}
+	for _, process := range recognized {
+		if !isGrokProcess(process) {
+			t.Fatalf("not recognized: comm=%q args=%q", process.Comm, process.Args)
+		}
+	}
+	rejected := []ProcessInfo{
+		{Comm: "bash", Args: "bash"},
+		{Comm: "agent", Args: "/usr/bin/agent"},
+		{Comm: "codex", Args: "codex"},
+	}
+	for _, process := range rejected {
+		if isGrokProcess(process) {
+			t.Fatalf("recognized by mistake: comm=%q args=%q", process.Comm, process.Args)
+		}
+	}
+}
+
 func TestGrokPaneTextShowsWorking(t *testing.T) {
 	tests := []struct {
 		name string
