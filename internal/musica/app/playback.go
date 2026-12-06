@@ -131,6 +131,7 @@ func (m model) trackEnded() bool {
 // op that is running lands first, so no ffplay it starts outlives the screen.
 func (m model) quit() (tea.Model, tea.Cmd) {
 	m.quitting = true
+	m.clearSeek()
 	m.audioWaiting = false
 	m.audioNext = audioOp{}
 	m.audioPending = "stopping…"

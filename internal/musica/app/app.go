@@ -125,6 +125,22 @@ type model struct {
 	audioPending string
 	quitting     bool
 
+	// A held f or b stacks seekDir steps of 10 seconds from seekOrigin
+	// and does not start playback until the key is released. seekGen
+	// belongs to the stack clock. seekIdleGen belongs to the terminal's
+	// quiet-gap release. seekExplicit is a center key-down, which has a
+	// real release. seekNow replaces the clock in tests.
+	seekDir      int
+	seekSteps    int
+	seekOrigin   time.Duration
+	seekPath     string
+	seekStarted  time.Time
+	seekGen      int
+	seekIdleGen  int
+	seekClockOn  bool
+	seekExplicit bool
+	seekNow      func() time.Time
+
 	showDownloads   bool
 	downloads       []store.Job // the store's last answer, replaced whole
 	downloadIntents []downloadIntent
@@ -267,6 +283,18 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.quit()
 	case resumeMsg:
 		return m, m.startResume(msg)
+	case seekDownMsg:
+		dir, ok := seekDirOf(msg.key)
+		if !ok {
+			return m, nil
+		}
+		return m, m.pressSeek(dir, true)
+	case seekUpMsg:
+		return m.releaseSeek(msg.key)
+	case seekStepMsg:
+		return m.onSeekStep(msg)
+	case seekIdleMsg:
+		return m.onSeekIdle(msg)
 	case tea.KeyMsg:
 		return m.updateKeyMsg(msg)
 	default:
@@ -282,7 +310,7 @@ func (m model) tick() (tea.Model, tea.Cmd) {
 		m.clearExpiredVisualizerTransition()
 	}
 	var next tea.Cmd
-	if m.trackEnded() {
+	if m.seekDir == 0 && m.trackEnded() {
 		next = m.playNext()
 	}
 	return m, tea.Batch(tickCmd(m.cfg.FPS), next)
@@ -303,12 +331,22 @@ func (m model) updateKeyMsg(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	}
 	// In musica serve, Escape asks the center to close from anywhere and
 	// backs out of nothing: a prompt, help, the download view, and a
-	// cassette's tracks stay as they are for the next showing.
+	// cassette's tracks stay as they are for the next showing. A held
+	// seek is dropped, because Escape is not the release of f or b.
 	if m.leave != nil && key == "esc" {
+		m.clearSeek()
 		return m, m.hideCmd()
 	}
 	if m.inputKind != "" {
 		return m.updateInput(msg)
+	}
+	if dir, ok := seekDirOf(key); ok && !m.leader {
+		return m, m.pressSeek(dir, false)
+	}
+	if m.seekDir != 0 {
+		cmd := m.commitSeek()
+		next, keyCmd := m.updateKey(msg)
+		return next, tea.Batch(cmd, keyCmd)
 	}
 	return m.updateKey(msg)
 }
@@ -469,10 +507,6 @@ func (m *model) playbackKey(key string) (tea.Cmd, bool) {
 	case " ":
 		m.togglePause()
 		return nil, true
-	case "f":
-		return m.seekCurrent(10*time.Second, "seek +10s"), true
-	case "b":
-		return m.seekCurrent(-10*time.Second, "seek -10s"), true
 	case "r":
 		return m.restartCurrent(), true
 	case "x":
@@ -806,27 +840,6 @@ func (m *model) playNext() tea.Cmd {
 	}
 	m.currentIndex = next
 	return m.playPath(m.queue[next].Path, 0)
-}
-
-// seekCurrent starts the playing track again delta from where it is. While
-// an op runs the position is not known, so the key does nothing.
-func (m *model) seekCurrent(delta time.Duration, done string) tea.Cmd {
-	if m.audioBusy {
-		return nil
-	}
-	m.status = done
-	if m.player == nil {
-		return nil
-	}
-	path, elapsed := m.player.State()
-	if path == "" {
-		return nil
-	}
-	offset := elapsed + delta
-	if offset < 0 {
-		offset = 0
-	}
-	return m.queueAudio(audioOp{path: path, offset: offset, seek: true, pending: "seeking…", done: done})
 }
 
 func (m *model) restartCurrent() tea.Cmd {
@@ -1212,7 +1225,7 @@ func (m model) renderHelp() string {
 		mutedStyle.Render("esc                 return to cassettes; from cassettes quit"),
 		mutedStyle.Render("m                   toggle cassette and track menu"),
 		mutedStyle.Render("space               pause and open the menu; resume keeps it open"),
-		mutedStyle.Render("f / b               seek forward/backward 10 seconds"),
+		mutedStyle.Render("f / b               hold stacks ±10s; release plays"),
 		mutedStyle.Render("r                   restart current track"),
 		mutedStyle.Render("x                   stop playback"),
 		mutedStyle.Render("s                   shuffle current track list"),
@@ -1618,6 +1631,9 @@ func (m model) playingFieldText() string {
 	path, elapsed := m.player.State()
 	if path == "" {
 		return "idle"
+	}
+	if preview, ok := m.seekPreview(); ok {
+		elapsed = preview
 	}
 	state := "playing"
 	if m.player.IsPaused() {

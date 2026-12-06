@@ -301,7 +301,7 @@ func playingModel(player *recordingPlayer) model {
 }
 
 func TestPlayKeysReturnCommandsInsteadOfWaiting(t *testing.T) {
-	for _, r := range []rune{'f', 'b', 'r', 'x'} {
+	for _, r := range []rune{'r', 'x'} {
 		player := &recordingPlayer{fakeAudioPlayer: fakeAudioPlayer{path: "/music/a.mp3", playing: true}}
 		next, cmd := playingModel(player).Update(key(r))
 		painted := next.(model)

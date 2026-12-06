@@ -173,10 +173,37 @@ func keyMsg(line string) (tea.KeyMsg, bool) {
 
 func sendKeys(program *tea.Program, keys <-chan string) {
 	for line := range keys {
-		if msg, ok := keyMsg(line); ok {
+		if msg, ok := watchKey(line); ok {
 			program.Send(msg)
 		}
 	}
+}
+
+// watchKey reads a watcher key. down and up are the press and release of f
+// or b. Any other line is the key the terminal would have read.
+func watchKey(line string) (tea.Msg, bool) {
+	var in struct {
+		Key  string `json:"key"`
+		Up   bool   `json:"up"`
+		Down bool   `json:"down"`
+	}
+	if err := json.Unmarshal([]byte(line), &in); err != nil {
+		return nil, false
+	}
+	if in.Up || in.Down {
+		if _, ok := seekDirOf(in.Key); !ok {
+			return nil, false
+		}
+		if in.Up {
+			return seekUpMsg{key: in.Key}, true
+		}
+		return seekDownMsg{key: in.Key}, true
+	}
+	msg, ok := keyMsg(line)
+	if !ok {
+		return nil, false
+	}
+	return msg, true
 }
 
 func eventLine(kind string) []byte {

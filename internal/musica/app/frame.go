@@ -140,6 +140,9 @@ func (m model) nowPlaying() (string, string, string) {
 	if path == "" {
 		return state, "", ""
 	}
+	if preview, ok := m.seekPreview(); ok {
+		at = preview
+	}
 	return state, library.FormatDuration(at), library.DisplayName(path)
 }
 
