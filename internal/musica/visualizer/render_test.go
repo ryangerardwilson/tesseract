@@ -19,13 +19,9 @@ func TestRenderKeepsRequestedShape(t *testing.T) {
 }
 
 func TestRenderShowsPeaks(t *testing.T) {
-	lines := Render(80, 36, []float64{1, 1, 1, 1}, []float64{1, 1, 1, 1})
-	joined := strings.Join(lines, "\n")
-	if !strings.Contains(joined, "<=={_______}") {
-		t.Fatal("droid missing from the player picture")
-	}
-	if !strings.ContainsAny(joined, "*@") {
-		t.Fatal("peaks missing around the picture")
+	lines := Render(8, 4, []float64{0.2, 0.2, 0.2, 0.2}, []float64{1, 1, 1, 1})
+	if !strings.ContainsAny(lines[0], "*@") {
+		t.Fatalf("top line = %q, want high-energy spark markers", lines[0])
 	}
 }
 
@@ -40,13 +36,10 @@ func TestRenderCreatesMirroredPulseField(t *testing.T) {
 
 func TestRenderFrameAnimatesMatrixRain(t *testing.T) {
 	levels := []float64{0.7, 0.4, 0.8, 0.5, 0.9, 0.3}
-	first := strings.Join(RenderFrame(80, 40, levels, nil, 1), "\n")
-	next := strings.Join(RenderFrame(80, 40, levels, nil, 2), "\n")
+	first := strings.Join(RenderFrame(24, 10, levels, nil, 1), "\n")
+	next := strings.Join(RenderFrame(24, 10, levels, nil, 2), "\n")
 	if first == next {
-		t.Fatal("expected the rain around the picture to change between frames")
-	}
-	if !strings.Contains(first, "<=={_______}") {
-		t.Fatal("droid missing from the player picture")
+		t.Fatal("expected matrix rain to change between frames")
 	}
 }
 
@@ -120,7 +113,149 @@ func TestFibonacciMusicScaleUsesFibonacciSteps(t *testing.T) {
 	}
 }
 
-func TestDrawBlackHoleDrawsTheDroid(t *testing.T) {
+func TestDrawBlackHoleDarkensRainThroughEventHorizon(t *testing.T) {
+	const (
+		width  = 49
+		height = 17
+	)
+	canvas := make([][]byte, height)
+	tones := make([][]CellTone, height)
+	for y := range canvas {
+		canvas[y] = []byte(strings.Repeat(" ", width))
+		tones[y] = make([]CellTone, width)
+	}
+	centerX := float64(width-1) / 2
+	centerY := float64(height-1) / 2
+	cx := int(centerX + 0.5)
+	cy := int(centerY + 0.5)
+	canvas[cy][cx] = '0'
+
+	drawBlackHoleWithTones(canvas, tones, width, height, 0.50, 0.50, centerX, centerY, 4.8, 3)
+
+	if canvas[cy][cx] != '0' {
+		t.Fatalf("event-horizon rain = %q, want preserved rain glyph", canvas[cy][cx])
+	}
+	if tones[cy][cx] != ToneDark {
+		t.Fatalf("event-horizon rain tone = %v, want ToneDark", tones[cy][cx])
+	}
+}
+
+func TestRenderFrameDrawsCircularPhotonRings(t *testing.T) {
+	lines := RenderFrame(49, 17, []float64{0.4, 0.5, 0.4, 0.5, 0.4}, nil, 4)
+	centerY := len(lines) / 2
+	centerX := len(lines[0]) / 2
+
+	ringGlyphs := 0
+	for y := centerY - 7; y <= centerY+7; y++ {
+		for x := centerX - 7; x <= centerX+7; x++ {
+			if y < 0 || y >= len(lines) || x < 0 || x >= len(lines[y]) {
+				continue
+			}
+			dist := absInt(x-centerX) + absInt(y-centerY)
+			if dist >= 5 && dist <= 9 && strings.ContainsRune("#@*+=", rune(lines[y][x])) {
+				ringGlyphs++
+			}
+		}
+	}
+	if ringGlyphs < 14 {
+		t.Fatalf("photon ring too faint: count=%d lines=%#v", ringGlyphs, lines)
+	}
+}
+
+func TestDrawBlackHoleDrawsThreeConcentricRings(t *testing.T) {
+	const (
+		width  = 72
+		height = 24
+	)
+	canvas := make([][]byte, height)
+	for y := range canvas {
+		canvas[y] = []byte(strings.Repeat(" ", width))
+	}
+	centerX := float64(width-1) / 2
+	centerY := float64(height-1) / 2
+	radius := 6.2
+	bass := 0.45
+	drawBlackHole(canvas, width, height, bass, 0.50, centerX, centerY, radius, 8)
+
+	coreRadius := radius * (1.12 + bass*0.05)
+	for index, ringRadius := range blackHoleRingRadii(coreRadius) {
+		count := 0
+		for y := range canvas {
+			for x := range canvas[y] {
+				if !strings.ContainsRune("#@*+=", rune(canvas[y][x])) {
+					continue
+				}
+				dx := float64(x) - centerX
+				dy := float64(y) - centerY
+				if terminalDistance(dx, dy) >= ringRadius-0.85 && terminalDistance(dx, dy) <= ringRadius+0.85 {
+					count++
+				}
+			}
+		}
+		if count < 4 {
+			t.Fatalf("ring %d too faint: count=%d radius=%.2f canvas=%#v", index+1, count, ringRadius, canvas)
+		}
+	}
+}
+
+func TestDrawBlackHoleLetsRainPassThroughRings(t *testing.T) {
+	const (
+		width  = 72
+		height = 24
+	)
+	canvas := make([][]byte, height)
+	for y := range canvas {
+		canvas[y] = []byte(strings.Repeat(" ", width))
+	}
+	centerX := float64(width-1) / 2
+	centerY := float64(height-1) / 2
+	cx := int(centerX + 0.5)
+	cy := int(centerY + 0.5)
+	radius := 6.2
+	bass := 0.45
+	coreRadius := radius * (1.12 + bass*0.05)
+	ringX := cx + int(blackHoleRingRadii(coreRadius)[1]+0.5)
+	canvas[cy][ringX] = 'R'
+
+	drawBlackHole(canvas, width, height, bass, 0.50, centerX, centerY, radius, 8)
+
+	if canvas[cy][ringX] != 'R' {
+		t.Fatalf("rain glyph crossing ring was overwritten: got %q canvas=%#v", canvas[cy][ringX], canvas)
+	}
+}
+
+func TestDrawBlackHoleKeepsEventHorizonDarkAndRingVisible(t *testing.T) {
+	const (
+		width  = 60
+		height = 20
+	)
+	canvas := make([][]byte, height)
+	for y := range canvas {
+		canvas[y] = []byte(strings.Repeat(" ", width))
+	}
+	centerX := float64(width-1) / 2
+	centerY := float64(height-1) / 2
+	radius := 4.8
+	drawBlackHole(canvas, width, height, 0.35, 0.45, centerX, centerY, radius, 6)
+
+	center := canvas[height/2][width/2]
+	if center != ' ' {
+		t.Fatalf("center = %q, want dark event horizon", center)
+	}
+	ringGlyphs := 0
+	for y := height/2 - 6; y <= height/2+6; y++ {
+		for x := width/2 - 18; x <= width/2+18; x++ {
+			if strings.ContainsRune("#@*+=", rune(canvas[y][x])) {
+				ringGlyphs++
+			}
+		}
+	}
+	if ringGlyphs < 28 {
+		t.Fatalf("black-hole ring too faint: count=%d canvas=%#v", ringGlyphs, canvas)
+	}
+}
+
+func TestDrawBlackHoleCompensatesTerminalCellAspect(t *testing.T) {
 	const (
 		width  = 72
 		height = 24
@@ -132,25 +267,28 @@ func TestDrawBlackHoleDrawsTheDroid(t *testing.T) {
 	centerX := float64(width-1) / 2
 	centerY := float64(height-1) / 2
 	drawBlackHole(canvas, width, height, 0.45, 0.50, centerX, centerY, 6.2, 8)
-	if !droidPresent(canvas) {
-		t.Fatal("droid missing")
-	}
-}
 
-func TestRenderFrameDrawsTheDroid(t *testing.T) {
-	lines := RenderFrame(49, 17, []float64{0.4, 0.5, 0.4, 0.5, 0.4}, nil, 4)
-	if !strings.Contains(strings.Join(lines, "\n"), "<=={_______}") {
-		t.Fatal("droid missing from the rendered frame")
+	minX, maxX := width, -1
+	minY, maxY := height, -1
+	for y := range canvas {
+		for x := range canvas[y] {
+			if strings.ContainsRune("#@*+=", rune(canvas[y][x])) {
+				minX = minInt(minX, x)
+				maxX = maxInt(maxX, x)
+				minY = minInt(minY, y)
+				maxY = maxInt(maxY, y)
+			}
+		}
 	}
-}
-
-func droidPresent(canvas [][]byte) bool {
-	var b strings.Builder
-	for _, row := range canvas {
-		b.Write(row)
-		b.WriteByte('\n')
+	if maxX < minX || maxY < minY {
+		t.Fatalf("black hole did not render visible disc/ring: canvas=%#v", canvas)
 	}
-	return strings.Contains(b.String(), "<=={_______}")
+	shapeWidth := maxX - minX + 1
+	shapeHeight := maxY - minY + 1
+	displayRatio := float64(shapeWidth) / (float64(shapeHeight) * terminalCellAspect)
+	if displayRatio < 0.78 || displayRatio > 1.28 {
+		t.Fatalf("black hole should display as a circle: width=%d height=%d displayRatio=%.2f canvas=%#v", shapeWidth, shapeHeight, displayRatio, canvas)
+	}
 }
 
 func TestDrawBlackHoleAvoidsLongCentralSlit(t *testing.T) {

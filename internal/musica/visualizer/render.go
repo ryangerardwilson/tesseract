@@ -21,7 +21,6 @@ const (
 	ToneRainSoft
 	ToneRainGlow
 	ToneRainBright
-	TonePicture
 )
 
 type Cell struct {
@@ -227,10 +226,56 @@ func drawBlackHole(canvas [][]byte, width, height int, bass, energy, centerX, ce
 	drawBlackHoleWithTones(canvas, nil, width, height, bass, energy, centerX, centerY, radius, frame)
 }
 
-func drawBlackHoleWithTones(canvas [][]byte, tones [][]CellTone, _, _ int, _, _, centerX, centerY, _ float64, _ int) {
-	stampBoombox(canvas, tones, centerX, centerY)
-}
+func drawBlackHoleWithTones(canvas [][]byte, tones [][]CellTone, width, height int, bass, energy, centerX, centerY, radius float64, frame int) {
+	cx := int(centerX + 0.5)
+	cy := int(centerY + 0.5)
+	if width < 9 || height < 5 {
+		setCell(canvas, cx, cy, ' ')
+		setCell(canvas, cx-1, cy, '*')
+		setCell(canvas, cx+1, cy, '*')
+		setCell(canvas, cx, cy-1, '+')
+		setCell(canvas, cx, cy+1, '+')
+		return
+	}
 
+	coreRadius := radius * (1.12 + bass*0.05)
+	ringRadii := blackHoleRingRadii(coreRadius)
+	outerRingRadius := ringRadii[len(ringRadii)-1]
+	reachX := int(math.Ceil(outerRingRadius + 1.3))
+	reachY := int(math.Ceil((outerRingRadius + 1.3) / terminalCellAspect))
+	minX := cx - reachX
+	maxX := cx + reachX
+	minY := cy - reachY
+	maxY := cy + reachY
+	for y := minY; y <= maxY; y++ {
+		for x := minX; x <= maxX; x++ {
+			if !inCanvas(canvas, x, y) {
+				continue
+			}
+			dx := float64(x) - centerX
+			dy := float64(y) - centerY
+			dist := terminalDistance(dx, dy)
+
+			if dist <= coreRadius {
+				if canvas[y][x] != ' ' {
+					setTone(tones, x, y, ToneDark)
+				}
+				continue
+			}
+			for index, ringRadius := range ringRadii {
+				thickness := 0.58
+				if index == 2 {
+					thickness = 0.50
+				}
+				if math.Abs(dist-ringRadius) <= thickness {
+					intensity := clamp(0.80-float64(index)*0.16+energy*0.12+bass*0.08, 0, 1)
+					drawRainPermeableRingCell(canvas, x, y, blackHoleGlyph(intensity, x+y+frame+index*3))
+					break
+				}
+			}
+		}
+	}
+}
 
 func setTone(tones [][]CellTone, x, y int, tone CellTone) {
 	if y >= 0 && y < len(tones) && x >= 0 && x < len(tones[y]) {
