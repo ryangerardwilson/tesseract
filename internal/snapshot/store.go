@@ -35,6 +35,10 @@ type paneRow struct {
 	ResumeID     *string `json:"resume_id"`
 	CodexProfile *string `json:"codex_profile"`
 	Screen       *string `json:"screen"`
+	HarnessID    *string `json:"harness_session_id"`
+	Worktree     *string `json:"worktree"`
+	ScratchDir   *string `json:"scratch_dir"`
+	Leases       *string `json:"leases"`
 }
 
 func openDB(home string) (string, error) {
@@ -169,12 +173,13 @@ func writePaneRows(b *strings.Builder, snapshot *SavedSnapshot) {
 		for windowPosition, window := range session.Windows {
 			for position, pane := range window.Panes {
 				if first {
-					b.WriteString("INSERT INTO pane_snapshot(window_id, position, cwd, kind, resume_id, codex_profile, screen) VALUES\n")
+					b.WriteString("INSERT INTO pane_snapshot(window_id, position, cwd, kind, resume_id, codex_profile, screen, " +
+						"harness_session_id, worktree, scratch_dir, leases) VALUES\n")
 					first = false
 				} else {
 					b.WriteString(",\n")
 				}
-				fmt.Fprintf(b, "(%s, %d, %s, %s, %s, %s, %s)",
+				fmt.Fprintf(b, "(%s, %d, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
 					windowIDSQL(session.Name, windowPosition),
 					position,
 					sqlString(pane.CWD),
@@ -182,6 +187,10 @@ func writePaneRows(b *strings.Builder, snapshot *SavedSnapshot) {
 					sqlTextOrNull(pane.ResumeID),
 					sqlTextOrNull(pane.CodexProfile),
 					sqlTextOrNull(pane.Screen),
+					sqlTextOrNull(pane.HarnessSessionID),
+					sqlTextOrNull(pane.Worktree),
+					sqlTextOrNull(pane.ScratchDir),
+					sqlLeasesOrNull(pane.Leases),
 				)
 			}
 		}
@@ -245,18 +254,17 @@ func readSessions(dbPath string) ([]SessionSnapshot, error) {
 		return nil, fmt.Errorf("Unable to read saved sessions: %w", err)
 	}
 	var panes []paneRow
-	if err := sqliteQueryJSON(dbPath, "SELECT window_id, cwd, kind, resume_id, codex_profile, screen FROM pane_snapshot ORDER BY window_id, position", &panes); err != nil {
+	if err := sqliteQueryJSON(dbPath, "SELECT window_id, cwd, kind, resume_id, codex_profile, screen, "+
+		"harness_session_id, worktree, scratch_dir, leases FROM pane_snapshot ORDER BY window_id, position", &panes); err != nil {
 		return nil, fmt.Errorf("Unable to read saved sessions: %w", err)
 	}
 	panesByWindow := map[int64][]PaneSnapshot{}
 	for _, row := range panes {
-		panesByWindow[row.WindowID] = append(panesByWindow[row.WindowID], PaneSnapshot{
-			CWD:          row.CWD,
-			Kind:         row.Kind,
-			ResumeID:     deref(row.ResumeID),
-			CodexProfile: deref(row.CodexProfile),
-			Screen:       deref(row.Screen),
-		})
+		pane, err := paneFromRow(row)
+		if err != nil {
+			return nil, fmt.Errorf("Unable to read saved sessions: %w", err)
+		}
+		panesByWindow[row.WindowID] = append(panesByWindow[row.WindowID], pane)
 	}
 	windowsBySession := map[int64][]WindowSnapshot{}
 	for _, row := range windows {
@@ -277,6 +285,25 @@ func readSessions(dbPath string) ([]SessionSnapshot, error) {
 		})
 	}
 	return out, nil
+}
+
+func paneFromRow(row paneRow) (PaneSnapshot, error) {
+	pane := PaneSnapshot{
+		CWD:              row.CWD,
+		Kind:             row.Kind,
+		ResumeID:         deref(row.ResumeID),
+		CodexProfile:     deref(row.CodexProfile),
+		Screen:           deref(row.Screen),
+		HarnessSessionID: deref(row.HarnessID),
+		Worktree:         deref(row.Worktree),
+		ScratchDir:       deref(row.ScratchDir),
+	}
+	if row.Leases != nil {
+		if err := json.Unmarshal([]byte(*row.Leases), &pane.Leases); err != nil {
+			return PaneSnapshot{}, fmt.Errorf("pane leases: %w", err)
+		}
+	}
+	return pane, nil
 }
 
 func deref(value *string) string {
@@ -314,7 +341,10 @@ func ensure(dbPath string) error {
 	if err := prepareAppDB(dbPath, databaseName, ormText()); err != nil {
 		return err
 	}
-	return linkTablesByID(dbPath)
+	if err := linkTablesByID(dbPath); err != nil {
+		return err
+	}
+	return addHarnessColumns(dbPath)
 }
 
 func sqlIntOrNull(value int64) string {
@@ -329,6 +359,16 @@ func sqlTextOrNull(value string) string {
 		return "NULL"
 	}
 	return sqlString(value)
+}
+
+// sqlLeasesOrNull stores no leases as NULL, so a pane outside the harness and
+// a Session that held none read back the same.
+func sqlLeasesOrNull(leases []Lease) string {
+	if len(leases) == 0 {
+		return "NULL"
+	}
+	data, _ := json.Marshal(leases)
+	return sqlString(string(data))
 }
 
 func sqlString(value string) string {

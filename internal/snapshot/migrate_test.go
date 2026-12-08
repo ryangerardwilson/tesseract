@@ -86,3 +86,91 @@ INSERT INTO pane(session_name, window_position, position, cwd, kind, codex_threa
 		t.Fatalf("user_version = %d, %v; want %d", version, err, schemaVersion)
 	}
 }
+
+// paneSnapshotModelV2 is pane_snapshot at schema version 2, before the
+// harness columns.
+const paneSnapshotModelV2 = "model pane_snapshot\n" +
+	"  id integer primary key\n" +
+	"  window_id integer not null references window_snapshot(id) on delete cascade\n" +
+	"  position integer not null\n" +
+	"  cwd text not null\n" +
+	"  kind text not null\n" +
+	"  resume_id text\n" +
+	"  codex_profile text\n" +
+	"  screen text\n" +
+	"  check (kind in ('shell', 'codex', 'grok', 'c3po', 'r2d2'))\n" +
+	"  check ((kind = 'shell') = (resume_id is null))\n" +
+	"  check (codex_profile is null or kind = 'codex')\n" +
+	"  check ((screen is not null) = (kind in ('c3po', 'r2d2')))\n" +
+	"  index pane_snapshot_position unique window_id position\n"
+
+// A version 2 file gains the harness columns with its panes kept and outside
+// the harness, and then holds the same checks and index as a new file.
+func TestVersion2DatabaseGainsHarnessColumns(t *testing.T) {
+	home := t.TempDir()
+	isolateSQLX(t, home)
+	db := dbFile(databaseName)
+	if err := os.MkdirAll(filepath.Dir(db), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	models := savedSnapshotModel + "\n" + sessionSnapshotModel + "\n" + sessionAgentModel + "\n" +
+		windowSnapshotModel + "\n" + paneSnapshotModelV2
+	if err := applyModels(db, models); err != nil {
+		t.Fatal(err)
+	}
+	seed := `INSERT INTO saved_snapshot(id, version, captured_at) VALUES (1, 1, 1700000000);
+INSERT INTO session_snapshot(id, name, position, active_window_position) VALUES (1, 'work', 0, 0);
+INSERT INTO window_snapshot(id, session_id, position, name, layout, active_pane_position) VALUES (1, 1, 0, 'main', 'tiled', 0);
+INSERT INTO pane_snapshot(id, window_id, position, cwd, kind, resume_id, codex_profile, screen) VALUES
+  (7, 1, 0, '/home/user', 'codex', 't', 'zai', NULL),
+  (8, 1, 1, '/home/user', 'r2d2', 'r', NULL, 'o');
+PRAGMA user_version = 2;
+`
+	if err := sqliteExec(db, seed); err != nil {
+		t.Fatal(err)
+	}
+
+	saved, err := LoadSavedSnapshot(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := &SavedSnapshot{Version: 1, CapturedAt: 1_700_000_000, Sessions: []SessionSnapshot{{
+		Name: "work",
+		Windows: []WindowSnapshot{{Name: "main", Layout: "tiled", Panes: []PaneSnapshot{
+			{CWD: "/home/user", Kind: "codex", ResumeID: "t", CodexProfile: "zai"},
+			{CWD: "/home/user", Kind: "r2d2", ResumeID: "r", Screen: "o"},
+		}}},
+	}}}
+	if !reflect.DeepEqual(saved, want) {
+		t.Fatalf("saved = %+v, want %+v", saved, want)
+	}
+	if version, err := userVersion(db); err != nil || version != schemaVersion {
+		t.Fatalf("user_version = %d, %v; want %d", version, err, schemaVersion)
+	}
+	var ids []struct {
+		ID int `json:"id"`
+	}
+	if err := sqliteQueryJSON(db, "SELECT id FROM pane_snapshot ORDER BY position", &ids); err != nil || len(ids) != 2 || ids[0].ID != 7 || ids[1].ID != 8 {
+		t.Fatalf("pane ids = %+v, %v; want 7 and 8", ids, err)
+	}
+	rejected := map[string]string{
+		"a repeated pane position":   "INSERT INTO pane_snapshot(window_id, position, cwd, kind) VALUES (1, 0, '/', 'shell')",
+		"a worktree with no harness": "INSERT INTO pane_snapshot(window_id, position, cwd, kind, worktree) VALUES (1, 2, '/', 'shell', '/w')",
+		"an empty lease list":        "INSERT INTO pane_snapshot(window_id, position, cwd, kind, harness_session_id, leases) VALUES (1, 2, '/', 'shell', 'S', '[]')",
+	}
+	for name, sql := range rejected {
+		if err := sqliteExec(db, sql); err == nil {
+			t.Errorf("the upgraded schema accepted %s", name)
+		}
+	}
+
+	saved.Sessions[0].Windows[0].Panes[0].HarnessSessionID = "S"
+	saved.Sessions[0].Windows[0].Panes[0].ScratchDir = "/scratch"
+	saved.Sessions[0].Windows[0].Panes[0].Leases = []Lease{{Kind: "port", Name: "8080"}}
+	if err := writeSavedSnapshot(home, saved); err != nil {
+		t.Fatal(err)
+	}
+	if again, err := LoadSavedSnapshot(home); err != nil || !reflect.DeepEqual(again, saved) {
+		t.Fatalf("after the upgrade loaded %+v, %v; want %+v", again, err, saved)
+	}
+}

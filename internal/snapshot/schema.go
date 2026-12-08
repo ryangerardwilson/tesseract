@@ -45,6 +45,12 @@ const windowSnapshotModel = "model window_snapshot\n" +
 // resume_id is the id the pane's agent resumes, and is null exactly for a
 // shell pane. codex_profile is null unless codex ran with --profile. screen is
 // null unless the pane is a c3po or r2d2 screen.
+//
+// harness_session_id is the opaque id of the harness Session the pane ran in,
+// and is null for a pane outside the harness. worktree and scratch_dir are
+// that Session's directories on disk, and leases is the JSON array of the
+// {kind, name} leases it held unreleased. Tesseract stores them for the
+// launcher to use and grants no lease.
 const paneSnapshotModel = "model pane_snapshot\n" +
 	"  id integer primary key\n" +
 	"  window_id integer not null references window_snapshot(id) on delete cascade\n" +
@@ -54,10 +60,18 @@ const paneSnapshotModel = "model pane_snapshot\n" +
 	"  resume_id text\n" +
 	"  codex_profile text\n" +
 	"  screen text\n" +
+	"  harness_session_id text\n" +
+	"  worktree text\n" +
+	"  scratch_dir text\n" +
+	"  leases text\n" +
 	"  check (kind in ('shell', 'codex', 'grok', 'c3po', 'r2d2'))\n" +
 	"  check ((kind = 'shell') = (resume_id is null))\n" +
 	"  check (codex_profile is null or kind = 'codex')\n" +
 	"  check ((screen is not null) = (kind in ('c3po', 'r2d2')))\n" +
+	"  check (harness_session_id is not null or (worktree is null and scratch_dir is null and leases is null))\n" +
+	"  check (worktree is null or substr(worktree, 1, 1) = '/')\n" +
+	"  check (scratch_dir is null or substr(scratch_dir, 1, 1) = '/')\n" +
+	"  check (leases is null or (json_valid(leases) and json_type(leases) = 'array' and json_array_length(leases) > 0))\n" +
 	"  index pane_snapshot_position unique window_id position\n"
 
 func ormText() string {
@@ -67,8 +81,14 @@ func ormText() string {
 
 // schemaVersion is the PRAGMA user_version of the schema above. Version 2
 // replaced the flat tables, which linked windows and panes to a session by its
-// name and kept the header as text in meta, with tables linked by id.
-const schemaVersion = 2
+// name and kept the header as text in meta, with tables linked by id. Version
+// 3 added the harness columns to pane_snapshot.
+const schemaVersion = 3
+
+// linkedVersion is the first version with tables linked by id. A file below
+// it has no linked tables of its own: Prepare has just created them from the
+// models above.
+const linkedVersion = 2
 
 // flatModels is the schema before version 2, as the upgrade reads it.
 const flatModels = "model meta\n" +
@@ -151,7 +171,7 @@ DROP TABLE session;
 DROP TABLE meta;
 `
 
-// linkTablesByID upgrades a flat database to version 2.
+// linkTablesByID upgrades a flat database to the current version.
 //
 // Backfill: copyFlatTables carries every consistent flat row over, keeping
 // session and window ids.
@@ -162,7 +182,7 @@ DROP TABLE meta;
 // its next run.
 func linkTablesByID(dbPath string) error {
 	version, err := userVersion(dbPath)
-	if err != nil || version >= schemaVersion {
+	if err != nil || version >= linkedVersion {
 		return err
 	}
 	// An older flat file may lack columns the copy reads.
@@ -178,4 +198,43 @@ func linkTablesByID(dbPath string) error {
 	b.WriteString(copyFlatTables)
 	fmt.Fprintf(&b, "PRAGMA user_version = %d;\nCOMMIT;\n", schemaVersion)
 	return sqliteExec(dbPath, b.String())
+}
+
+// copyPaneSnapshotV2 fills the rebuilt pane_snapshot. Prepare has already
+// added the harness columns to the old table, so a second run copies them too.
+const copyPaneSnapshotV2 = `INSERT INTO pane_snapshot(id, window_id, position, cwd, kind, resume_id, codex_profile, screen,
+  harness_session_id, worktree, scratch_dir, leases)
+SELECT id, window_id, position, cwd, kind, resume_id, codex_profile, screen,
+  harness_session_id, worktree, scratch_dir, leases
+FROM pane_snapshot_v2;
+DROP TABLE pane_snapshot_v2;
+`
+
+// addHarnessColumns upgrades a version 2 database to version 3.
+//
+// Backfill: Prepare adds the four columns as nulls, which is a pane with no
+// harness Session. sqlite cannot add a check to a table, so pane_snapshot is
+// rebuilt from its model and every row copied, keeping pane ids.
+//
+// Rollback: the rebuild and the version bump are one transaction, so a failure
+// leaves the version 2 table as it was. A finished upgrade is not reversed: an
+// older tesseract finds the file at or above its version, ignores the new
+// columns, and writes panes with them null, which the checks accept.
+func addHarnessColumns(dbPath string) error {
+	version, err := userVersion(dbPath)
+	if err != nil || version >= schemaVersion {
+		return err
+	}
+	var b strings.Builder
+	b.WriteString("BEGIN IMMEDIATE;\nALTER TABLE pane_snapshot RENAME TO pane_snapshot_v2;\n")
+	for _, model := range parseModels(paneSnapshotModel) {
+		b.WriteString(createSQL(model) + ";\n")
+	}
+	b.WriteString(copyPaneSnapshotV2)
+	fmt.Fprintf(&b, "PRAGMA user_version = %d;\nCOMMIT;\n", schemaVersion)
+	if err := sqliteExec(dbPath, b.String()); err != nil {
+		return err
+	}
+	// The position index left with the old table.
+	return applyModels(dbPath, paneSnapshotModel)
 }

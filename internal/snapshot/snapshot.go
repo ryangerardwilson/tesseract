@@ -18,12 +18,28 @@ const (
 // PaneSnapshot is one saved pane. ResumeID is the id its agent resumes: a
 // codex thread, a grok session, or a c3po session. Snapshot files from before
 // the database call it codex_thread_id.
+//
+// HarnessSessionID, Worktree, ScratchDir, and Leases are the harness Session
+// the pane ran in, empty for a pane outside the harness. Restore returns them
+// on the record and does not put them in the pane command: the launcher the
+// PATH shims reach uses them.
 type PaneSnapshot struct {
-	CWD          string `json:"cwd"`
-	Kind         string `json:"kind"`
-	ResumeID     string `json:"codex_thread_id,omitempty"`
-	CodexProfile string `json:"codex_profile,omitempty"`
-	Screen       string `json:"screen,omitempty"`
+	CWD              string  `json:"cwd"`
+	Kind             string  `json:"kind"`
+	ResumeID         string  `json:"codex_thread_id,omitempty"`
+	CodexProfile     string  `json:"codex_profile,omitempty"`
+	Screen           string  `json:"screen,omitempty"`
+	HarnessSessionID string  `json:"harness_session_id,omitempty"`
+	Worktree         string  `json:"worktree,omitempty"`
+	ScratchDir       string  `json:"scratch_dir,omitempty"`
+	Leases           []Lease `json:"leases,omitempty"`
+}
+
+// Lease is one lease a harness Session held unreleased when the snapshot was
+// taken. Tesseract keeps it and does not grant it.
+type Lease struct {
+	Kind string `json:"kind"`
+	Name string `json:"name"`
 }
 
 type WindowSnapshot struct {
@@ -136,6 +152,7 @@ func captureRuntimeSnapshot(api *tmux.API, sessionOrder []string, previous map[s
 		sessions = orderSessionsByRecency(sessions, saved)
 	}
 	processes, children := api.ProcessTree()
+	harness := savedHarnessSessions(saved)
 	sessionSnapshots := make([]SessionSnapshot, 0, len(sessions))
 	for _, session := range sessions {
 		windows, err := api.ListWindows(session.Name)
@@ -168,7 +185,7 @@ func captureRuntimeSnapshot(api *tmux.API, sessionOrder []string, previous map[s
 				} else {
 					snap = applyGrokWorkspace(snap, resume.Workspace)
 				}
-				paneSnapshots = append(paneSnapshots, snap)
+				paneSnapshots = append(paneSnapshots, keepHarnessSession(snap, harness))
 			}
 			if len(paneSnapshots) == 0 {
 				paneSnapshots = append(paneSnapshots, PaneSnapshot{
@@ -218,6 +235,39 @@ func paneSnapshotForResume(api *tmux.API, pane tmux.Pane, resumeID string, proce
 		ResumeID:     resumeID,
 		CodexProfile: codexProfile,
 	}
+}
+
+// savedHarnessSessions indexes the saved panes that ran in a harness Session
+// by their kind and resume id.
+func savedHarnessSessions(saved *SavedSnapshot) map[string]PaneSnapshot {
+	out := map[string]PaneSnapshot{}
+	if saved == nil {
+		return out
+	}
+	for _, session := range saved.Sessions {
+		for _, window := range session.Windows {
+			for _, pane := range window.Panes {
+				if pane.HarnessSessionID != "" && pane.ResumeID != "" {
+					out[pane.Kind+"\x00"+pane.ResumeID] = pane
+				}
+			}
+		}
+	}
+	return out
+}
+
+// keepHarnessSession gives a live pane the harness Session of the saved pane
+// whose agent it resumes, so the next snapshot still returns it.
+func keepHarnessSession(pane PaneSnapshot, harness map[string]PaneSnapshot) PaneSnapshot {
+	saved, ok := harness[pane.Kind+"\x00"+pane.ResumeID]
+	if !ok || pane.ResumeID == "" {
+		return pane
+	}
+	pane.HarnessSessionID = saved.HarnessSessionID
+	pane.Worktree = saved.Worktree
+	pane.ScratchDir = saved.ScratchDir
+	pane.Leases = saved.Leases
+	return pane
 }
 
 func applyGrokWorkspace(pane PaneSnapshot, workspace string) PaneSnapshot {

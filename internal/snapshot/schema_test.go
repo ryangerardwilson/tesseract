@@ -21,6 +21,7 @@ func TestSnapshotSchemaRejectsInconsistentRows(t *testing.T) {
 		t.Fatal(err)
 	}
 	pane := "INSERT INTO pane_snapshot(window_id, position, cwd, kind, resume_id, screen) SELECT id, 1, '/', "
+	harness := "INSERT INTO pane_snapshot(window_id, position, cwd, kind, resume_id, harness_session_id, worktree, scratch_dir, leases) SELECT id, 1, '/', 'codex', 'x', "
 	rejected := map[string]string{
 		"a second header":               "INSERT INTO saved_snapshot(id, version, captured_at) VALUES (2, 1, 1)",
 		"a repeated session name":       "INSERT INTO session_snapshot(name, position, active_window_position) VALUES ('work', 1, 0)",
@@ -32,6 +33,13 @@ func TestSnapshotSchemaRejectsInconsistentRows(t *testing.T) {
 		"a grok pane with a screen":     pane + "'grok', 'x', 'o' FROM window_snapshot",
 		"an unknown kind":               pane + "'vim', 'x', NULL FROM window_snapshot",
 		"a codex profile on grok":       "INSERT INTO pane_snapshot(window_id, position, cwd, kind, resume_id, codex_profile) SELECT id, 1, '/', 'grok', 'x', 'zai' FROM window_snapshot",
+		"a worktree with no harness":    harness + "NULL, '/w', NULL, NULL FROM window_snapshot",
+		"leases with no harness":        harness + `NULL, NULL, NULL, '[{"kind":"port","name":"80"}]' FROM window_snapshot`,
+		"a relative scratch directory":  harness + "'S', NULL, 'scratch', NULL FROM window_snapshot",
+		"a relative worktree":           harness + "'S', 'w', NULL, NULL FROM window_snapshot",
+		"an empty lease list":           harness + "'S', NULL, NULL, '[]' FROM window_snapshot",
+		"leases that are not a list":    harness + `'S', NULL, NULL, '{"kind":"port"}' FROM window_snapshot`,
+		"leases that are not JSON":      harness + "'S', NULL, NULL, 'port 80' FROM window_snapshot",
 	}
 	for name, sql := range rejected {
 		if err := sqliteExec(db, sql); err == nil {
