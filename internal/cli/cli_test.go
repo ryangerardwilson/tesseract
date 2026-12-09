@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/ryangerardwilson/tesseract/internal/tmux"
+	"github.com/ryangerardwilson/tesseract/internal/version"
 )
 
 func TestRunHelpDoesNotNeedTmux(t *testing.T) {
@@ -33,7 +34,7 @@ func TestRunVersionDoesNotNeedTmux(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("unexpected code: %d stderr=%s", code, errOut.String())
 	}
-	if strings.TrimSpace(out.String()) != "0.0.0" {
+	if strings.TrimSpace(out.String()) != version.Version {
 		t.Fatalf("unexpected version output: %q", out.String())
 	}
 }
@@ -79,7 +80,7 @@ func TestRunInvokedAsKMPrintsTesseractVersion(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("unexpected code: %d stderr=%s", code, errOut.String())
 	}
-	if strings.TrimSpace(out.String()) != "0.0.0" {
+	if strings.TrimSpace(out.String()) != version.Version {
 		t.Fatalf("unexpected version output: %q", out.String())
 	}
 }
@@ -93,7 +94,7 @@ func TestRunInvokedAsMusicaPrintsTesseractVersion(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("unexpected code: %d stderr=%s", code, errOut.String())
 	}
-	if strings.TrimSpace(out.String()) != "0.0.0" {
+	if strings.TrimSpace(out.String()) != version.Version {
 		t.Fatalf("unexpected version output: %q", out.String())
 	}
 }
@@ -107,7 +108,7 @@ func TestRunMusicaVersionDoesNotPrepareTmux(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("unexpected code: %d stderr=%s", code, errOut.String())
 	}
-	if strings.TrimSpace(out.String()) != "0.0.0" {
+	if strings.TrimSpace(out.String()) != version.Version {
 		t.Fatalf("unexpected version output: %q", out.String())
 	}
 }

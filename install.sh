@@ -250,15 +250,20 @@ install_from_binary() {
 
 source_build_version() {
   local source_path="$1"
-  local described=""
-  if command -v git >/dev/null 2>&1 && git -C "$source_path" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-    described="$(git -C "$source_path" describe --tags --dirty --always --match 'v[0-9]*' 2>/dev/null || true)"
-    described="${described#v}"
+  local version commit
+  version="$(sed -n 's/^[[:space:]]*var Version[[:space:]]*= *"\([^"]*\)".*/\1/p' "$source_path/internal/version/version.go" | head -1)"
+  if [[ -z "$version" ]]; then
+    version="0.0.0"
   fi
-  if [[ -z "$described" ]]; then
-    described="0.0.0"
+  commit="$(git -C "$source_path" rev-parse --short HEAD 2>/dev/null || true)"
+  if [[ -z "$commit" ]]; then
+    printf '%s\n' "$version"
+    return
   fi
-  printf '%s\n' "$described"
+  if [[ -n "$(git -C "$source_path" status --porcelain --untracked-files=normal -- . 2>/dev/null)" ]]; then
+    commit="${commit}-dirty"
+  fi
+  printf '%s+%s\n' "$version" "$commit"
 }
 
 install_from_source() {
