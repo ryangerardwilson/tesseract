@@ -11,7 +11,7 @@ import (
 )
 
 // Usage is the valid shapes of the peer commands.
-const Usage = "tesseract manage session <name> | tesseract add pane <session> [<dir>] | tesseract enforce row <session> | tesseract list managed | tesseract resolve peer <session> <position> | tesseract resolve pane <pane-id> | tesseract locate peer <peer-id> | tesseract notice peer <peer-id> <line> | tesseract grant link <session> <position> <session> <position> report|task | tesseract revoke link <id> | tesseract list links | tesseract list peers [--json] | tesseract ensure root | tesseract enforce root | tesseract free root pane | tesseract start root <peer-id> jfdi|interventionist -- <command...> | tesseract end root <peer-id> | tesseract mark request <peer-id> <line> | tesseract release request --pane <pane-id> | tesseract decline request --pane <pane-id> | tesseract release request <id> | tesseract decline request <id> | tesseract list requests [--json] | tesseract list unexplained [--json]"
+const Usage = "tesseract manage session <name> | tesseract add pane <session> [<dir>] | tesseract enforce row <session> | tesseract list managed | tesseract resolve peer <session> <position> | tesseract resolve pane <pane-id> | tesseract locate peer <peer-id> | tesseract notice peer <peer-id> <line> | tesseract ask peer <peer-id> <line> | tesseract grant link <session> <position> <session> <position> report|task|ask | tesseract revoke link <id> | tesseract list links | tesseract list peers [--json] | tesseract ensure root | tesseract enforce root | tesseract free root pane | tesseract start root <peer-id> jfdi|interventionist -- <command...> | tesseract end root <peer-id> | tesseract mark request <peer-id> <line> | tesseract release request --pane <pane-id> | tesseract decline request --pane <pane-id> | tesseract release request <id> | tesseract decline request <id> | tesseract list requests [--json] | tesseract list unexplained [--json]"
 
 // IsCommand reports whether argv is a peer command.
 func IsCommand(argv []string) bool {
@@ -20,7 +20,7 @@ func IsCommand(argv []string) bool {
 	}
 	switch argv[0] + " " + argv[1] {
 	case "manage session", "add pane", "enforce row", "list managed", "resolve peer", "resolve pane", "locate peer",
-		"notice peer", "__deliver notice", "grant link", "revoke link", "list links", "list peers",
+		"notice peer", "__deliver notice", "ask peer", "__deliver ask", "grant link", "revoke link", "list links", "list peers",
 		"ensure root", "enforce root", "free root", "start root", "end root", "mark request", "release request", "decline request", "list requests", "list unexplained":
 		return true
 	}
@@ -84,7 +84,11 @@ func run(argv []string, api *tmux.API, out io.Writer) error {
 		return Notice(api, args[0], strings.Join(args[1:], " "))
 	case words == "__deliver notice" && len(args) == 1:
 		return deliverPending(api, args[0], 2*time.Second, time.Now().Add(time.Hour))
-	case words == "grant link" && len(args) == 5 && (args[4] == "report" || args[4] == "task"):
+	case words == "ask peer" && len(args) >= 2:
+		return Ask(api, args[0], strings.Join(args[1:], " "))
+	case words == "__deliver ask" && len(args) == 1:
+		return deliverAsk(api, args[0], 2*time.Second, time.Now().Add(time.Hour))
+	case words == "grant link" && len(args) == 5 && (args[4] == "report" || args[4] == "task" || args[4] == "ask"):
 		ids := make([]string, 2)
 		for i := range ids {
 			position, err := strconv.Atoi(args[2*i+1])

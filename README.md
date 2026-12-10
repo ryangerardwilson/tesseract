@@ -500,13 +500,16 @@ tesseract list managed
 tesseract resolve peer abc 3
 tesseract list peers
 tesseract grant link abc 3 xyz 1 task
+tesseract grant link abc 3 xyz 1 ask
 tesseract revoke link 7
 tesseract list links
 ```
 
 `manage session` marks the session. Its name is letters, digits, `-`, and `_`, with no spaces, and it may end in a digit: `r2d2` is a name, and `r2d2 1` is its first pane. `root` is reserved. New panes are added at the right. A vertical split, a new window, break-pane, or join-pane is put back into that row. Each pane is stamped with a c3po peer id. `resolve peer` reads the live left-to-right order and prints that id. `list peers` prints every peer's address, what is running there, unread reports, and running tasks. A Session that started on an older c3po is marked `stale: restart`.
 
-`grant link` and `revoke link` call c3po. Tesseract stores no messages and no links. A notice is one line on the pane border, shown once the agent is idle, and it never includes the message body.
+`grant link` and `revoke link` call c3po. A link allows `report`, `task`, or `ask`. Tesseract stores no messages and no links. A notice is one line on the pane border, shown once the agent is idle, and it never includes the message body.
+
+An ask is the one kind that enters an agent's conversation. c3po runs `tesseract ask peer <peer-id> <line>`, and tesseract types the line into that pane as the agent's next prompt and submits it. It does this only when a claude, codex, or grok process runs in the pane, so a shell never runs the line. It waits while the agent is mid-turn or the pane is in copy mode. Asks that wait are joined into one line, and the border shows the line too. The line names the ask and `c3po harness reply`, never the message body, and the agent reads the body with `c3po harness read`.
 
 ```bash
 tesseract ensure root

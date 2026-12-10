@@ -502,6 +502,22 @@ func (api *API) ListSessionAgentStatuses() (map[string]AgentStatus, error) {
 	return statuses, nil
 }
 
+// PaneHasAgent reports whether a claude, codex, or grok process runs in the
+// pane.
+func (api *API) PaneHasAgent(paneID string) bool {
+	panes, err := api.ListPanes("")
+	if err != nil {
+		return false
+	}
+	processes, children := api.ProcessTree()
+	for _, pane := range panes {
+		if pane.PaneID == paneID {
+			return api.PaneAgentProcessPID(pane, processes, children) != 0
+		}
+	}
+	return false
+}
+
 // PaneWorking reports whether the agent in the pane is mid-turn, read as
 // the session status reads it. A pane without an agent is idle.
 func (api *API) PaneWorking(paneID string) bool {

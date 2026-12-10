@@ -59,7 +59,7 @@ func Notice(api *tmux.API, peerID, line string) error {
 		if _, err := api.Command("set-option", "-p", "-t", l.Pane.ID, pendingOption, line); err != nil {
 			return err
 		}
-		return startDelivery(api, peerID)
+		return startDelivery(api, "notice", peerID)
 	}
 	return show(api, l.Pane.ID, line)
 }
@@ -70,10 +70,10 @@ func show(api *tmux.API, paneID, line string) error {
 	return err
 }
 
-// startDelivery runs tesseract __deliver notice <peer> detached, so the
-// caller does not wait for the agent.
-func startDelivery(api *tmux.API, peerID string) error {
-	cmd := exec.Command(selfBinary(api), "__deliver", "notice", peerID)
+// startDelivery runs tesseract __deliver notice|ask <peer> detached, so
+// the caller does not wait for the agent.
+func startDelivery(api *tmux.API, kind, peerID string) error {
+	cmd := exec.Command(selfBinary(api), "__deliver", kind, peerID)
 	cmd.Env = envList(api)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	if err := cmd.Start(); err != nil {
