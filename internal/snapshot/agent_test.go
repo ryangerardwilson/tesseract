@@ -1,6 +1,7 @@
 package snapshot
 
 import (
+	"os/exec"
 	"testing"
 	"time"
 )
@@ -197,6 +198,75 @@ func TestSnapshotRewriteKeepsAgentState(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestRestoreMarksRestoredSessionsSeen(t *testing.T) {
+	if _, err := exec.LookPath("tmux"); err != nil {
+		t.Skip("tmux is not installed")
+	}
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Skip("bash is not installed")
+	}
+	home := loginProfileHome(t, bash, "agent")
+	isolateSQLX(t, home)
+	api := bareTmuxServer(t, home)
+	now := time.Now().Unix()
+	shell := []WindowSnapshot{{Name: "shell", Panes: []PaneSnapshot{{Kind: "shell", CWD: home}}}}
+	saved := &SavedSnapshot{
+		Version:    Version,
+		CapturedAt: now,
+		Sessions: []SessionSnapshot{
+			{Name: "alpha", LastAccessed: now, Windows: shell},
+			{Name: "bar", LastAccessed: now, Windows: shell},
+		},
+	}
+	if err := writeSavedSnapshot(home, saved); err != nil {
+		t.Fatalf("write snapshot: %v", err)
+	}
+	// Before shutdown both agents were working and the operator saw neither.
+	poll(t, home, now-100, []AgentActivity{
+		{Name: "alpha", Total: 1, Working: 1},
+		{Name: "bar", Total: 1, Working: 1},
+	})
+
+	// bar is still live, so restore brings back only alpha.
+	result, err := RestoreSavedSessions(api)
+	if err != nil {
+		t.Fatalf("RestoreSavedSessions() failed: %v", err)
+	}
+	if len(result.RestoredSessions) != 1 || result.RestoredSessions[0] != "alpha" {
+		t.Fatalf("RestoreSavedSessions() = %#v, want only alpha restored", result)
+	}
+	alpha := agentTestState(t, home, "alpha")
+	if alpha.WasWorking || alpha.SeenAt < now || alpha.SeenAt < alpha.SettledAt {
+		t.Fatalf("restored alpha state = %#v, want seen at restore and not working", alpha)
+	}
+
+	idle := []AgentActivity{
+		{Name: "alpha", Total: 1},
+		{Name: "bar", Total: 1},
+	}
+	for _, at := range []int64{now + 10, now + 20} {
+		if unseen := poll(t, home, at, idle); unseen["alpha"] || !unseen["bar"] {
+			t.Fatalf("unseen at %d = %v, want only bar, which restore did not bring back", at, unseen)
+		}
+	}
+
+	// Work that settles after the restore while detached is still unseen.
+	poll(t, home, now+30, []AgentActivity{{Name: "alpha", Total: 1, Working: 1}})
+	if unseen := poll(t, home, now+40, idle); !unseen["alpha"] {
+		t.Fatalf("unseen = %v, want alpha after work settled detached", unseen)
+	}
+}
+
+func poll(t *testing.T, home string, at int64, activity []AgentActivity) map[string]bool {
+	t.Helper()
+	unseen, err := RecordAgentActivity(home, activity, time.Unix(at, 0))
+	if err != nil {
+		t.Fatalf("RecordAgentActivity() at %d failed: %v", at, err)
+	}
+	return unseen
 }
 
 func agentTestSnapshot() *SavedSnapshot {

@@ -23,9 +23,9 @@ const sessionSnapshotModel = "model session_snapshot\n" +
 	"  last_accessed integer\n" +
 	"  index session_snapshot_name unique name\n"
 
-// Only the quickshell list poll writes session_agent (agent.go). settled_at is
-// null until agent work stops, and seen_at is null until the session is
-// attached.
+// Only the quickshell list poll and restore write session_agent (agent.go).
+// settled_at is null until agent work stops, and seen_at is null until the
+// session is attached or restored.
 const sessionAgentModel = "model session_agent\n" +
 	"  session_id integer primary key references session_snapshot(id) on delete cascade\n" +
 	"  was_working integer not null\n" +

@@ -427,6 +427,7 @@ Restore behavior:
 - resumes GLM-via-Codex panes with `codex --profile zai resume <thread_id>`
 - resumes Grok panes with `grok --resume <session-id>` (Grok Build TUI sessions in `~/.grok/sessions/`)
 - reopens non-AI panes as shells in the saved working directory
+- marks each restored session seen, so the session picker does not show a restart as unseen agent work
 
 This restores tmux layout and AI conversations (Codex + Grok Build). It does not
 checkpoint arbitrary in-memory process state mid-flight. Status detection,

@@ -303,7 +303,7 @@ func RestoreSavedSessionsIfNeeded(api *tmux.API) (*RestoreResult, error) {
 	if len(live) > 0 {
 		return nil, nil
 	}
-	return RestoreSnapshot(api, saved), nil
+	return restoreSavedSnapshot(api, saved)
 }
 
 func RestoreSavedSessions(api *tmux.API) (*RestoreResult, error) {
@@ -311,7 +311,17 @@ func RestoreSavedSessions(api *tmux.API) (*RestoreResult, error) {
 	if err != nil || saved == nil || len(saved.Sessions) == 0 {
 		return nil, err
 	}
-	return RestoreSnapshot(api, saved), nil
+	return restoreSavedSnapshot(api, saved)
+}
+
+// restoreSavedSnapshot restores saved and marks the sessions it brought back
+// as seen, so a restart does not report them as unseen agent work.
+func restoreSavedSnapshot(api *tmux.API, saved *SavedSnapshot) (*RestoreResult, error) {
+	result := RestoreSnapshot(api, saved)
+	if err := markRestoredSeen(api.Env["HOME"], result.RestoredSessions, time.Now()); err != nil {
+		return result, err
+	}
+	return result, nil
 }
 
 func SavedSessionsRestoreNeeded(api *tmux.API) (bool, error) {

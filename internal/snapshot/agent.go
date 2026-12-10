@@ -15,7 +15,7 @@ type AgentActivity struct {
 }
 
 // agentState is a saved session's session_agent row, which only this poll
-// writes. WasWorking is the previous poll's answer, so the poll can see the
+// and restore write. WasWorking is the previous poll's answer, so the poll can see the
 // moment work stops. Zero timestamps are stored as NULL.
 type agentState struct {
 	WasWorking bool
@@ -42,6 +42,17 @@ func nextAgentState(prev agentState, activity AgentActivity, now int64) agentSta
 	if activity.Attached {
 		next.SeenAt = now
 	}
+	return next
+}
+
+// restoredAgentState is a restored session's state at the moment restore
+// brings it back. The restore is a visit: the operator missed nothing that
+// settled before it, and the working state saved before shutdown is not
+// work the next poll can see stop.
+func restoredAgentState(prev agentState, now int64) agentState {
+	next := prev
+	next.WasWorking = false
+	next.SeenAt = max(now, prev.SettledAt)
 	return next
 }
 
@@ -84,6 +95,34 @@ func RecordAgentActivity(home string, activity []AgentActivity, now time.Time) (
 		return nil, err
 	}
 	return unseen, nil
+}
+
+// markRestoredSeen marks each session that restore brought back as seen at
+// now. A session restore skipped or did not reach keeps its state.
+func markRestoredSeen(home string, restored []string, now time.Time) error {
+	if len(restored) == 0 {
+		return nil
+	}
+	dbPath, err := openDB(home)
+	if err != nil {
+		return err
+	}
+	saved, err := readAgentStates(dbPath)
+	if err != nil {
+		return err
+	}
+	var updates strings.Builder
+	for _, name := range restored {
+		prev, ok := saved[name]
+		if !ok {
+			continue
+		}
+		writeAgentUpdate(&updates, name, restoredAgentState(prev, now.Unix()))
+	}
+	if updates.Len() == 0 {
+		return nil
+	}
+	return sqliteExec(dbPath, "BEGIN IMMEDIATE;\n"+updates.String()+"COMMIT;\n")
 }
 
 // readAgentStates returns the agent state of every saved session. A session
