@@ -39,6 +39,7 @@ type paneRow struct {
 	Worktree     *string `json:"worktree"`
 	ScratchDir   *string `json:"scratch_dir"`
 	Leases       *string `json:"leases"`
+	PeerID       *string `json:"peer_id"`
 }
 
 func openDB(home string) (string, error) {
@@ -174,12 +175,12 @@ func writePaneRows(b *strings.Builder, snapshot *SavedSnapshot) {
 			for position, pane := range window.Panes {
 				if first {
 					b.WriteString("INSERT INTO pane_snapshot(window_id, position, cwd, kind, resume_id, codex_profile, screen, " +
-						"harness_session_id, worktree, scratch_dir, leases) VALUES\n")
+						"harness_session_id, worktree, scratch_dir, leases, peer_id) VALUES\n")
 					first = false
 				} else {
 					b.WriteString(",\n")
 				}
-				fmt.Fprintf(b, "(%s, %d, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+				fmt.Fprintf(b, "(%s, %d, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
 					windowIDSQL(session.Name, windowPosition),
 					position,
 					sqlString(pane.CWD),
@@ -191,6 +192,7 @@ func writePaneRows(b *strings.Builder, snapshot *SavedSnapshot) {
 					sqlTextOrNull(pane.Worktree),
 					sqlTextOrNull(pane.ScratchDir),
 					sqlLeasesOrNull(pane.Leases),
+					sqlTextOrNull(pane.PeerID),
 				)
 			}
 		}
@@ -255,7 +257,7 @@ func readSessions(dbPath string) ([]SessionSnapshot, error) {
 	}
 	var panes []paneRow
 	if err := sqliteQueryJSON(dbPath, "SELECT window_id, cwd, kind, resume_id, codex_profile, screen, "+
-		"harness_session_id, worktree, scratch_dir, leases FROM pane_snapshot ORDER BY window_id, position", &panes); err != nil {
+		"harness_session_id, worktree, scratch_dir, leases, peer_id FROM pane_snapshot ORDER BY window_id, position", &panes); err != nil {
 		return nil, fmt.Errorf("Unable to read saved sessions: %w", err)
 	}
 	panesByWindow := map[int64][]PaneSnapshot{}
@@ -295,6 +297,7 @@ func paneFromRow(row paneRow) (PaneSnapshot, error) {
 		CodexProfile:     deref(row.CodexProfile),
 		Screen:           deref(row.Screen),
 		HarnessSessionID: deref(row.HarnessID),
+		PeerID:           deref(row.PeerID),
 		Worktree:         deref(row.Worktree),
 		ScratchDir:       deref(row.ScratchDir),
 	}

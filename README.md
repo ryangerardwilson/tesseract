@@ -16,7 +16,9 @@ curl -fsSL https://raw.githubusercontent.com/ryangerardwilson/tesseract/main/ins
 
 The installer keeps app state under `~/.tesseract`, publishes the user-facing command
 at `~/.local/bin/tesseract`, and regenerates the repo-managed tmux config under
-`~/.config/tmux/` on every install or upgrade.
+`~/.config/tmux/` on every install or upgrade. It also copies the tesseract
+Omarchy theme, without a `.git` directory, and enables `tesseract-slack.timer`
+without refreshing the desk.
 
 If `~/.local/bin` is not already on your `PATH`, add it once to `~/.bashrc`
 and reload your shell:
@@ -116,6 +118,13 @@ tesseract snapshot sessions
 tesseract attach session root
 tesseract list desktop
 tesseract apply desktop
+tesseract slack show
+tesseract slack refresh
+tesseract manage session abc
+tesseract resolve peer abc 3
+tesseract list peers
+tesseract ensure root
+tesseract list requests
 tesseract version
 tesseract upgrade
 ```
@@ -479,6 +488,72 @@ The record is the sqlite file
 It holds requests and source URLs, never secrets, theme or plugin files, images, windows,
 workspaces, or monitors.
 
+## Peers
+
+A managed session is one tmux window whose panes sit side by side. The address of a pane is the session name and its position from the left.
+
+```bash
+tesseract manage session abc
+tesseract add pane abc
+tesseract enforce row abc
+tesseract list managed
+tesseract resolve peer abc 3
+tesseract list peers
+tesseract grant link abc 3 xyz 1 task
+tesseract revoke link 7
+tesseract list links
+```
+
+`manage session` marks the session. Its name is letters, digits, `-`, and `_`, and it does not end in a digit. `root` is reserved. New panes are added at the right. A vertical split, a new window, break-pane, or join-pane is put back into that row. Each pane is stamped with a c3po peer id. `resolve peer` reads the live left-to-right order and prints that id. `list peers` prints every peer's address, what is running there, unread reports, and running tasks. A Session that started on an older c3po is marked `stale: restart`.
+
+`grant link` and `revoke link` call c3po. Tesseract stores no messages and no links. A notice is one line on the pane border, shown once the agent is idle, and it never includes the message body.
+
+```bash
+tesseract ensure root
+tesseract list requests
+tesseract release request 4
+tesseract decline request 4
+tesseract list unexplained
+```
+
+`ensure root` makes the permanent root session. Once made, it keeps its name, is not killed, and comes back on restore, on attach, and whenever any session closes. Root panes look different from work panes, and a jfdi pane looks different from an interventionist pane. Prefix `g` releases the focused pane's oldest pending request. Prefix `G` declines it. Both keys run in tmux, outside every sandbox.
+
+## Slack desk
+
+```bash
+tesseract slack show
+tesseract slack status
+tesseract slack refresh
+tesseract slack read <preset> <message_id>
+tesseract slack open <preset> <message_id>
+```
+
+Accounts stay in the c3po Slack file (`~/.config/c3po/slack/config.json`, or
+`~/.config/sluser/config.json` when that is the one present).
+`~/.config/tesseract/slack.toml` sets the classifier and the timer:
+
+```toml
+model = "grok-4.7"
+refresh = "30m"
+browser = "/usr/bin/chromium"
+grok = "grok"
+# accounts = "/path/to/config.json"
+```
+
+`refresh` is a Go duration. Install maps a trailing `m` to systemd `min` and
+enables `tesseract-slack.timer`. Install does not refresh. `SLK_MODEL`,
+`SLK_GROK`, `SLK_GLM`, `SLK_CONFIG`, `SLK_BROWSER`, and `SLK_STATE_DIR`
+override the file. The board cache is `$XDG_STATE_HOME/tesseract/slack`, or
+`~/.local/state/tesseract/slack`. The desk sqlite is `tesseract-slack`,
+marked through nebula keep and backed up at
+`s3://backups/tesseract-slack.sqlite`. `r2d2 slack` runs `tesseract slack`.
+
+When the desk sqlite is missing, the desk copies a local database left under
+the desk's old name, or else restores `tesseract-slack` and, if that backup is
+absent, the old backup, then publishes it as `tesseract-slack`. A missing
+`board.json` is copied once from the old state directory. The old files and
+the old s3 object are left in place. Install disables the old desk timer.
+
 ## Agent tools
 
 The Grok, Claude, and Codex TUI themes and key bindings are their own tool
@@ -489,6 +564,8 @@ Omarchy; `tesseract set theme` stays the Omarchy theme.
 tesseract tool snapshot
 tesseract tool list
 tesseract tool apply codex
+tesseract tool vim snapshot
+tesseract tool vim apply
 tesseract tool set grok theme terminal
 tesseract tool set grok vim on
 tesseract tool set grok prompt-bg none
@@ -520,6 +597,9 @@ tesseract tool unbind codex composer queue
   changes nothing.
 - Grok has no keybindings file; `vim` is its key setting. A Claude action of
   `null` unbinds that chord's default.
+- `tool vim snapshot` records `.vimrc`, `.vimrc.d`, `.config/vim`, and the
+  `.vim` ftplugin, after, colors, plugin, and syntax directories. `tool vim
+  apply` writes those files back. View, undo, and swap files stay local.
 
 The record is the sqlite file
 `$XDG_RUNTIME_DIR/tesseract-tools/tesseract-tools.sqlite`, backed up to

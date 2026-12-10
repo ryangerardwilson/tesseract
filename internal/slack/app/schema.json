@@ -1,0 +1,27 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "dms": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "tagged": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "aware": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "message_id": { "type": "string" },
+          "why": { "type": "string" }
+        },
+        "required": ["message_id", "why"]
+      }
+    }
+  },
+  "required": ["dms", "tagged", "aware"]
+}

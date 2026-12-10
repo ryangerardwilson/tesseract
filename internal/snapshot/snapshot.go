@@ -33,6 +33,10 @@ type PaneSnapshot struct {
 	Worktree         string  `json:"worktree,omitempty"`
 	ScratchDir       string  `json:"scratch_dir,omitempty"`
 	Leases           []Lease `json:"leases,omitempty"`
+	// PeerID is the stable peer id stamped on a pane of a managed
+	// session. Restore stamps it on the new pane, so an address resolves
+	// to the same peer after a restore.
+	PeerID string `json:"peer_id,omitempty"`
 }
 
 // Lease is one lease a harness Session held unreleased when the snapshot was
@@ -185,6 +189,7 @@ func captureRuntimeSnapshot(api *tmux.API, sessionOrder []string, previous map[s
 				} else {
 					snap = applyGrokWorkspace(snap, resume.Workspace)
 				}
+				snap.PeerID = pane.PeerID
 				paneSnapshots = append(paneSnapshots, keepHarnessSession(snap, harness))
 			}
 			if len(paneSnapshots) == 0 {
@@ -383,12 +388,33 @@ func restoreWindowLayout(api *tmux.API, sessionName string, windowIndex int, win
 			return fmt.Errorf("Unable to restore session: %s", sessionName)
 		}
 	}
+	if err := stampPeers(api, target, window.Panes); err != nil {
+		return err
+	}
 	if window.Layout != "" {
 		if err := api.SelectLayout(target, window.Layout); err != nil {
 			return err
 		}
 	}
 	return api.SelectPane(fmt.Sprintf("%s.%d", target, paneBase+window.ActivePanePosition))
+}
+
+// stampPeers puts each saved pane's peer id back on the pane restore made
+// for it. Restore makes a window's panes in saved order, so pane index
+// order is saved order.
+func stampPeers(api *tmux.API, target string, saved []PaneSnapshot) error {
+	live, err := api.ListPanes(target)
+	if err != nil {
+		return err
+	}
+	for i, pane := range live {
+		if i < len(saved) && saved[i].PeerID != "" {
+			if _, err := api.Command("set-option", "-p", "-t", pane.PaneID, "@peer_id", saved[i].PeerID); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 func newSessionWithShellFallback(api *tmux.API, sessionName string, detached bool, startDirectory, windowName, command string) int {

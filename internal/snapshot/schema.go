@@ -51,6 +51,10 @@ const windowSnapshotModel = "model window_snapshot\n" +
 // that Session's directories on disk, and leases is the JSON array of the
 // {kind, name} leases it held unreleased. Tesseract stores them for the
 // launcher to use and grants no lease.
+//
+// peer_id is the peer id tesseract stamped on the pane in a managed session,
+// null elsewhere. Prepare adds it to an older file as a nullable column, so
+// it needs no rebuild and no version: an older tesseract ignores it.
 const paneSnapshotModel = "model pane_snapshot\n" +
 	"  id integer primary key\n" +
 	"  window_id integer not null references window_snapshot(id) on delete cascade\n" +
@@ -64,6 +68,7 @@ const paneSnapshotModel = "model pane_snapshot\n" +
 	"  worktree text\n" +
 	"  scratch_dir text\n" +
 	"  leases text\n" +
+	"  peer_id text\n" +
 	"  check (kind in ('shell', 'codex', 'grok', 'c3po', 'r2d2'))\n" +
 	"  check ((kind = 'shell') = (resume_id is null))\n" +
 	"  check (codex_profile is null or kind = 'codex')\n" +

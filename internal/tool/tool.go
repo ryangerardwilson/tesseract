@@ -19,6 +19,7 @@ import (
 
 // Usage lists the tool command shapes.
 const Usage = "tesseract tool list | tesseract tool snapshot [grok|claude|codex] | tesseract tool apply [grok|claude|codex] | " +
+	"tesseract tool vim list | tesseract tool vim snapshot | tesseract tool vim apply | " +
 	"tesseract tool set grok theme <name> | tesseract tool set grok vim on|off | tesseract tool set grok prompt-bg <value> | " +
 	"tesseract tool set claude theme <name> | tesseract tool set claude tui <name> | tesseract tool set codex theme <name> | " +
 	"tesseract tool bind claude <context> <chord> <action> | tesseract tool bind codex <scope> <action> <chord>[,<chord>...] | " +
@@ -41,6 +42,8 @@ func dispatch(argv []string, out io.Writer, errOut io.Writer) error {
 	switch verb, args := argv[0], argv[1:]; {
 	case verb == "list" && len(args) == 0:
 		return list(out)
+	case verb == "vim" && len(args) == 1 && (args[0] == "list" || args[0] == "snapshot" || args[0] == "apply"):
+		return vimCommand(args[0], out, errOut)
 	case verb == "snapshot" && len(args) <= 1:
 		names, err := named(args)
 		if err != nil {

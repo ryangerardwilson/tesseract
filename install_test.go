@@ -24,12 +24,14 @@ func runInstaller(t *testing.T, homeDir string, pathPrefix string, args ...strin
 	cmd := exec.Command("/usr/bin/bash", append([]string{installer}, args...)...)
 	env := make([]string, 0, len(os.Environ())+3)
 	for _, entry := range os.Environ() {
-		if strings.HasPrefix(entry, "BASH_ENV=") || strings.HasPrefix(entry, "HOME=") || strings.HasPrefix(entry, "PATH=") {
+		if strings.HasPrefix(entry, "BASH_ENV=") || strings.HasPrefix(entry, "HOME=") || strings.HasPrefix(entry, "PATH=") || strings.HasPrefix(entry, "TESSERACT_INSTALL_ACTIVATE_THEME=") || strings.HasPrefix(entry, "TESSERACT_INSTALL_LOGIN_THEME=") {
 			continue
 		}
 		env = append(env, entry)
 	}
 	env = append(env, "HOME="+homeDir)
+	env = append(env, "TESSERACT_INSTALL_ACTIVATE_THEME=0")
+	env = append(env, "TESSERACT_INSTALL_LOGIN_THEME=0")
 	if os.Getenv("TM_INSTALL_ACTIVATE_SYSTEMD") == "" {
 		env = append(env, "TM_INSTALL_ACTIVATE_SYSTEMD=0")
 	}
@@ -151,6 +153,78 @@ esac
 	}
 }
 
+func TestInstallerInstallsTheTesseractThemeAndRemovesRgwos(t *testing.T) {
+	tmp := t.TempDir()
+	homeDir := filepath.Join(tmp, "home")
+	if err := os.MkdirAll(homeDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	rgwos := filepath.Join(homeDir, ".config", "omarchy", "themes", "rgwos")
+	if err := os.MkdirAll(rgwos, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(rgwos, "colors.toml"), []byte("old\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	hookDir := filepath.Join(homeDir, ".config", "omarchy", "hooks", "theme-set.d")
+	if err := os.MkdirAll(hookDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(hookDir, "rgwos-theme-set"), []byte("#!/bin/bash\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	sourceBinary := filepath.Join(homeDir, "source-tesseract")
+	writeExecutable(t, sourceBinary, `#!/usr/bin/env bash
+set -euo pipefail
+case "${1:-}" in
+  version)
+    printf '0.0.0\n'
+    ;;
+  __install-assets)
+    mkdir -p "$2/quickshell/session-picker" "$2/tmux/tmux.conf.d" "$2/tmux/scripts"
+    printf 'picker\n' > "$2/quickshell/session-picker/shell.qml"
+    printf 'source-file ~/.config/tmux/tmux.conf.d/*.conf\n' > "$2/tmux/tmux.conf"
+    ;;
+  __render-tmux-config)
+    mkdir -p "$(dirname "$2")"
+    : > "$2"
+    ;;
+  *)
+    exit 0
+    ;;
+esac
+`)
+
+	_ = runInstaller(t, homeDir, "", "from", sourceBinary)
+
+	theme := filepath.Join(homeDir, ".config", "omarchy", "themes", "tesseract")
+	if _, err := os.Stat(filepath.Join(theme, ".git")); !os.IsNotExist(err) {
+		t.Fatalf("installed theme contains .git: %v", err)
+	}
+	alacritty, err := os.ReadFile(filepath.Join(theme, "alacritty.toml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"transparent_background_colors = true", "size = 7", "opacity = 0.1"} {
+		if !strings.Contains(string(alacritty), want) {
+			t.Fatalf("alacritty.toml missing %q", want)
+		}
+	}
+	if _, err := os.Stat(rgwos); !os.IsNotExist(err) {
+		t.Fatalf("rgwos theme remains: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(hookDir, "rgwos-theme-set")); !os.IsNotExist(err) {
+		t.Fatalf("rgwos hook remains: %v", err)
+	}
+	hook, err := os.ReadFile(filepath.Join(hookDir, "tesseract-theme"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(hook), `== "tesseract"`) || !strings.Contains(string(hook), "rgwos-ensure-chromium") {
+		t.Fatalf("theme hook:\n%s", hook)
+	}
+}
+
 func TestInstallerActivatesTmSnapshotTimer(t *testing.T) {
 	tmp := t.TempDir()
 	binDir := filepath.Join(tmp, "bin")
@@ -213,6 +287,32 @@ esac
 	if !strings.Contains(commands, "disable --now tm-restore.service tm-snapshot.timer") {
 		t.Fatalf("installer left the previous units enabled:\n%s", commands)
 	}
+	if !strings.Contains(commands, "disable --now rgw-slack-quickshell-plugin.timer") || !strings.Contains(commands, "enable tesseract-slack.timer") {
+		t.Fatalf("slack timer was not switched:\n%s", commands)
+	}
+	if strings.Contains(commands, "start tesseract-slack") {
+		t.Fatalf("installer started a slack refresh:\n%s", commands)
+	}
+	slackTimer, err := os.ReadFile(filepath.Join(homeDir, ".config", "systemd", "user", "tesseract-slack.timer"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(slackTimer), "OnUnitActiveSec=30min") {
+		t.Fatalf("slack timer:\n%s", slackTimer)
+	}
+	slackService, err := os.ReadFile(filepath.Join(homeDir, ".config", "systemd", "user", "tesseract-slack.service"))
+	if err != nil || !strings.Contains(string(slackService), "ExecStart=%h/.local/bin/tesseract slack refresh") {
+		t.Fatalf("slack service: %v\n%s", err, slackService)
+	}
+	bins, err := os.ReadDir(filepath.Join(homeDir, ".local", "bin"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, bin := range bins {
+		if strings.Contains(bin.Name(), "slack") {
+			t.Fatalf("installer wrote a slack binary: %s", bin.Name())
+		}
+	}
 
 	timer, err := os.ReadFile(filepath.Join(homeDir, ".config", "systemd", "user", "tesseract-snapshot.timer"))
 	if err != nil {
@@ -237,6 +337,40 @@ esac
 	for _, want := range []string{"ExecStart=%h/.local/bin/tesseract display watch", "Restart=always", "PartOf=graphical-session.target", "ConditionEnvironment=HYPRLAND_INSTANCE_SIGNATURE", "WantedBy=graphical-session.target"} {
 		if !strings.Contains(string(display), want) {
 			t.Fatalf("display service missing %q:\n%s", want, display)
+		}
+	}
+	service, err := os.ReadFile(filepath.Join(homeDir, ".config", "systemd", "user", "tesseract-slack.service"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(service), "ExecStart=%h/.local/bin/tesseract slack refresh") {
+		t.Fatalf("slack service:\n%s", service)
+	}
+}
+
+func TestInstallerMapsSlackRefreshToSystemd(t *testing.T) {
+	for _, tc := range []struct{ raw, want string }{
+		{"15m", "15min"},
+		{"15min", "15min"},
+		{"2h", "2h"},
+	} {
+		tmp := t.TempDir()
+		homeDir := filepath.Join(tmp, "home")
+		if err := os.MkdirAll(filepath.Join(homeDir, ".config", "tesseract"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(homeDir, ".config", "tesseract", "slack.toml"), []byte("refresh = \""+tc.raw+"\"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		sourceBinary := filepath.Join(homeDir, "source-tesseract")
+		writeExecutable(t, sourceBinary, "#!/usr/bin/env bash\nset -euo pipefail\ncase \"${1:-}\" in\n  version) printf '0.0.0\\n' ;;\n  __install-assets) mkdir -p \"$2/tmux/tmux.conf.d\" \"$2/tmux/scripts\" \"$2/quickshell/session-picker\"; printf 'source-file ~/.config/tmux/tmux.conf.d/*.conf\\n' > \"$2/tmux/tmux.conf\" ;;\n  __render-tmux-config) mkdir -p \"$(dirname \"$2\")\"; : > \"$2\" ;;\n  *) exit 0 ;;\nesac\n")
+		_ = runInstaller(t, homeDir, "", "from", sourceBinary)
+		timer, err := os.ReadFile(filepath.Join(homeDir, ".config", "systemd", "user", "tesseract-slack.timer"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(timer), "OnUnitActiveSec="+tc.want+"\n") {
+			t.Fatalf("refresh %s timer:\n%s", tc.raw, timer)
 		}
 	}
 }

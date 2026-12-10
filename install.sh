@@ -223,8 +223,73 @@ activate_systemd_user_units() {
   systemctl --user restart tesseract-display.service >/dev/null 2>&1 || true
 }
 
+install_omarchy_theme() {
+  local root dest hook_dir
+  root="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+  [[ -f "$root/theme/colors.toml" && -f "$root/theme/alacritty.toml" ]] || return 0
+  dest="$HOME/.config/omarchy/themes/tesseract"
+  hook_dir="$HOME/.config/omarchy/hooks/theme-set.d"
+  rm -rf "$dest" "$HOME/.config/omarchy/themes/rgwos"
+  mkdir -p "$dest" "$hook_dir"
+  tar -C "$root/theme" --exclude .git -cf - . | tar -C "$dest" -xf -
+  install -m 0755 "$dest/hooks/tesseract-theme" "$hook_dir/tesseract-theme"
+  rm -f "$hook_dir/rgwos-theme-set"
+  if [[ "${TESSERACT_INSTALL_LOGIN_THEME:-1}" == "1" && -x "$dest/bin/install-login-theme" ]] && sudo -n true 2>/dev/null; then
+    "$dest/bin/install-login-theme"
+  fi
+  if [[ "${TESSERACT_INSTALL_ACTIVATE_THEME:-1}" == "1" ]] && command -v omarchy >/dev/null 2>&1; then
+    TESSERACT_SKIP_LOGIN_THEME=1 TESSERACT_DESKTOP_APPLYING=1 omarchy theme set tesseract
+  fi
+}
+
+install_slack_desk() {
+  local refresh=30min raw unit_dir
+  unit_dir="$HOME/.config/systemd/user"
+  if [[ -f $HOME/.config/tesseract/slack.toml ]]; then
+    raw="$(sed -n 's/^[[:space:]]*refresh[[:space:]]*=[[:space:]]*//p' "$HOME/.config/tesseract/slack.toml" | head -1)"
+    raw="${raw%%#*}"
+    raw="${raw//\"/}"
+    raw="${raw// /}"
+    case "$raw" in
+      *min|*ms|*h|*s) refresh="$raw" ;;
+      *m) refresh="${raw%m}min" ;;
+      "") ;;
+      *) refresh="$raw" ;;
+    esac
+  fi
+  mkdir -p "$unit_dir"
+  cat > "$unit_dir/tesseract-slack.service" <<EOF
+[Unit]
+Description=Refresh the Slack desk
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/tesseract slack refresh
+EOF
+  cat > "$unit_dir/tesseract-slack.timer" <<EOF
+[Unit]
+Description=Refresh the Slack desk
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=${refresh}
+AccuracySec=30s
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+EOF
+  if [[ "${TM_INSTALL_ACTIVATE_SYSTEMD:-1}" == "1" ]] && command -v systemctl >/dev/null 2>&1; then
+    systemctl --user disable --now rgw-slack-quickshell-plugin.timer >/dev/null 2>&1 || true
+    systemctl --user daemon-reload >/dev/null 2>&1 || true
+    systemctl --user enable tesseract-slack.timer >/dev/null 2>&1 || true
+  fi
+}
+
 finalize_install() {
   install_assets
+  install_slack_desk
+  install_omarchy_theme
   write_public_launcher
   write_tmux_primary_conf
   remove_legacy_tmux_files

@@ -33,6 +33,14 @@ const bindingModel = "model tool_binding\n" +
 	"  check (tool in ('claude', 'codex'))\n" +
 	"  index tool_binding_key unique tool scope key\n"
 
+// tool_file holds one Vim file. The path is relative to the home directory.
+const fileModel = "model tool_file\n" +
+	"  tool text not null\n" +
+	"  path text not null\n" +
+	"  body text not null\n" +
+	"  check (tool in ('vim'))\n" +
+	"  index tool_file_path unique tool path\n"
+
 // Record is the whole tool record.
 type Record struct {
 	Settings []Setting
@@ -87,7 +95,7 @@ type Store struct {
 // Open prepares the database. A missing local file is fetched from s3 first.
 func Open() (*Store, error) {
 	path := appdb.File(databaseName)
-	if err := appdb.Prepare(path, databaseName, settingModel+"\n"+bindingModel); err != nil {
+	if err := appdb.Prepare(path, databaseName, settingModel+"\n"+bindingModel+"\n"+fileModel); err != nil {
 		return nil, fmt.Errorf("open %s: %w", databaseName, err)
 	}
 	return &Store{path: path}, nil
@@ -123,7 +131,7 @@ func (s *Store) publish(errOut io.Writer) {
 	var rows []struct {
 		N int `json:"n"`
 	}
-	query := "SELECT (SELECT COUNT(*) FROM tool_setting) + (SELECT COUNT(*) FROM tool_binding) AS n"
+	query := "SELECT (SELECT COUNT(*) FROM tool_setting) + (SELECT COUNT(*) FROM tool_binding) + (SELECT COUNT(*) FROM tool_file) AS n"
 	if err := appdb.QueryJSON(s.path, query, &rows); err != nil {
 		fmt.Fprintln(errOut, err)
 		return

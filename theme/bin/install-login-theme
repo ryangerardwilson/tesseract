@@ -1,0 +1,374 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+FORCE=0
+
+while (($#)); do
+  case "$1" in
+    --force)
+      FORCE=1
+      ;;
+    -h | --help)
+      printf 'Usage: %s [--force]\n' "$(basename "$0")"
+      exit 0
+      ;;
+    *)
+      printf 'Unknown option: %s\n' "$1" >&2
+      exit 1
+      ;;
+  esac
+  shift
+done
+
+THEME_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+OMARCHY_PATH="${OMARCHY_PATH:-$HOME/.local/share/omarchy}"
+BACKGROUND="${TESSERACT_LOGIN_BACKGROUND:-${RGWOS_LOGIN_BACKGROUND:-$THEME_DIR/backgrounds/0-mono-dark.png}}"
+OVERLAY_OPACITY="${TESSERACT_PLYMOUTH_OVERLAY_OPACITY:-${RGWOS_PLYMOUTH_OVERLAY_OPACITY:-0.90}}"
+COLORS_FILE="$THEME_DIR/colors.toml"
+
+SDDM_DIR="/usr/share/sddm/themes/tesseract"
+PLYMOUTH_DIR="/usr/share/plymouth/themes/tesseract"
+PLYMOUTH_DEFAULT_DIR="$OMARCHY_PATH/default/plymouth"
+PLYMOUTH_DEFAULT_SCRIPT="$PLYMOUTH_DEFAULT_DIR/omarchy.script"
+PLYMOUTH_MANIFEST="$PLYMOUTH_DIR/.tesseract-manifest"
+
+tmp_dir="$(mktemp -d)"
+trap 'rm -rf "$tmp_dir"' EXIT
+
+require_file() {
+  local path="$1"
+
+  if [[ ! -f "$path" ]]; then
+    printf 'Missing required file: %s\n' "$path" >&2
+    exit 1
+  fi
+}
+
+ensure_dir() {
+  local path="$1"
+
+  if [[ ! -d "$path" ]]; then
+    sudo install -d -m 0755 "$path"
+  fi
+}
+
+install_if_changed() {
+  local src="$1"
+  local dest="$2"
+  local mode="${3:-0644}"
+
+  if (( FORCE )) || [[ ! -f "$dest" ]] || ! cmp -s "$src" "$dest"; then
+    sudo install -m "$mode" "$src" "$dest"
+    return 0
+  fi
+
+  return 1
+}
+
+read_color() {
+  local key="$1"
+
+  awk -F'"' -v key="$key" '
+    $1 ~ "^[[:space:]]*" key "[[:space:]]*=" {
+      print $2
+      exit
+    }
+  ' "$COLORS_FILE"
+}
+
+install_sddm_theme() {
+  local sddm_tmp="$tmp_dir/sddm"
+  local changed=0
+
+  mkdir -p "$sddm_tmp"
+  install -m 0644 "$BACKGROUND" "$sddm_tmp/background.png"
+
+  cat >"$sddm_tmp/metadata.desktop" <<'EOF'
+[SddmGreeterTheme]
+Name=Tesseract
+Description=Tesseract login theme using the active Tesseract background
+Author=Ryan Gerard Wilson
+License=MIT
+Type=sddm-theme
+Version=1.0
+Theme-Id=tesseract
+Theme-API=2.0
+EOF
+
+  cat >"$sddm_tmp/theme.conf" <<'EOF'
+[General]
+EOF
+
+  cat >"$sddm_tmp/Main.qml" <<'EOF'
+import QtQuick 2.0
+import SddmComponents 2.0
+
+Rectangle {
+    id: root
+    width: 640
+    height: 480
+    color: "#000000"
+
+    property string currentUser: userModel.lastUser
+    property bool loginFailed: false
+    property int sessionIndex: {
+        for (var i = 0; i < sessionModel.rowCount(); i++) {
+            var name = (sessionModel.data(sessionModel.index(i, 0), Qt.DisplayRole) || "").toString()
+            if (name.indexOf("uwsm") !== -1)
+                return i
+        }
+        return sessionModel.lastIndex
+    }
+
+    Image {
+        anchors.fill: parent
+        source: "background.png"
+        fillMode: Image.PreserveAspectCrop
+        smooth: false
+        cache: false
+    }
+
+    Connections {
+        target: sddm
+        function onLoginFailed() {
+            root.loginFailed = true
+            password.text = ""
+            password.focus = true
+        }
+        function onLoginSucceeded() {
+            root.loginFailed = false
+        }
+    }
+
+    Row {
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: Math.round(root.height * 0.70)
+        spacing: Math.max(10, Math.round(root.width * 0.015))
+
+        Text {
+            text: "\uf023"
+            color: root.loginFailed ? "#f7768e" : "#ffffff"
+            font.family: "JetBrainsMono Nerd Font"
+            font.pixelSize: Math.max(16, Math.round(root.height * 0.035))
+            anchors.verticalCenter: parent.verticalCenter
+        }
+
+        Rectangle {
+            width: Math.max(190, Math.round(root.width * 0.24))
+            height: Math.max(42, Math.round(root.height * 0.055))
+            color: "#cc000000"
+            border.color: root.loginFailed ? "#f7768e" : "#ffffff"
+            border.width: 1
+            clip: true
+
+            TextInput {
+                id: password
+                anchors.fill: parent
+                anchors.margins: Math.max(8, Math.round(root.height * 0.010))
+                verticalAlignment: TextInput.AlignVCenter
+                echoMode: TextInput.Password
+                font.family: "JetBrainsMono Nerd Font"
+                font.pixelSize: Math.max(16, Math.round(root.height * 0.030))
+                font.letterSpacing: 4
+                passwordCharacter: "\u2022"
+                color: "#ffffff"
+                focus: true
+
+                onTextChanged: root.loginFailed = false
+
+                Keys.onPressed: {
+                    if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+                        sddm.login(root.currentUser, password.text, root.sessionIndex)
+                        event.accepted = true
+                    }
+                }
+            }
+        }
+    }
+
+    Text {
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: Math.round(root.height * 0.78)
+        text: root.loginFailed ? "Login failed" : ""
+        color: "#f7768e"
+        font.family: "JetBrainsMono Nerd Font"
+        font.pixelSize: Math.max(12, Math.round(root.height * 0.022))
+    }
+
+    Component.onCompleted: password.forceActiveFocus()
+}
+EOF
+
+  cat >"$tmp_dir/zz-tesseract-theme.conf" <<'EOF'
+[Theme]
+Current=tesseract
+EOF
+
+  ensure_dir "$SDDM_DIR"
+
+  for file in "$sddm_tmp"/*; do
+    if install_if_changed "$file" "$SDDM_DIR/$(basename "$file")"; then
+      changed=1
+    fi
+  done
+
+  if install_if_changed "$tmp_dir/zz-tesseract-theme.conf" /etc/sddm.conf.d/zz-tesseract-theme.conf; then
+    changed=1
+  fi
+
+  if (( changed )); then
+    printf 'Installed Tesseract SDDM login theme.\n'
+  else
+    printf 'Tesseract SDDM login theme already up to date.\n'
+  fi
+}
+
+install_plymouth_theme() {
+  local plymouth_tmp="$tmp_dir/plymouth"
+  local changed=0
+  local current_plymouth_theme
+  local file
+  local foreground
+  local missing=0
+
+  require_file "$PLYMOUTH_DEFAULT_SCRIPT"
+  for asset in bullet.png entry.png lock.png progress_bar.png progress_box.png; do
+    require_file "$PLYMOUTH_DEFAULT_DIR/$asset"
+  done
+
+  foreground="$(read_color foreground)"
+  foreground="${foreground:-#ffffff}"
+
+  mkdir -p "$plymouth_tmp"
+  {
+    printf 'tesseract-login-theme-v3\n'
+    printf 'foreground=%s\n' "$foreground"
+    printf 'overlay_opacity=%s\n' "$OVERLAY_OPACITY"
+    sha256sum "$BACKGROUND" "$COLORS_FILE" "$PLYMOUTH_DEFAULT_SCRIPT" "$0"
+    for asset in bullet.png entry.png lock.png progress_bar.png progress_box.png; do
+      sha256sum "$PLYMOUTH_DEFAULT_DIR/$asset"
+    done
+  } >"$plymouth_tmp/.tesseract-manifest"
+
+  for file in background.png preview-unlock.png overlay.png logo.png bullet.png entry.png lock.png progress_bar.png progress_box.png omarchy.script tesseract.plymouth; do
+    if [[ ! -f "$PLYMOUTH_DIR/$file" ]]; then
+      missing=1
+      break
+    fi
+  done
+
+  current_plymouth_theme="$(plymouth-set-default-theme 2>/dev/null || true)"
+  if (( ! FORCE )) && (( ! missing )) && [[ "$current_plymouth_theme" == "tesseract" ]] && cmp -s "$plymouth_tmp/.tesseract-manifest" "$PLYMOUTH_MANIFEST"; then
+    printf 'Tesseract Plymouth boot theme already up to date.\n'
+    return 0
+  fi
+
+  install -m 0644 "$BACKGROUND" "$plymouth_tmp/background.png"
+  install -m 0644 "$BACKGROUND" "$plymouth_tmp/preview-unlock.png"
+
+  if command -v magick >/dev/null 2>&1; then
+    magick -size 1x1 xc:black "$plymouth_tmp/overlay.png"
+    magick -size 1x1 xc:none "$plymouth_tmp/logo.png"
+
+    for asset in bullet.png entry.png lock.png progress_bar.png progress_box.png; do
+      magick "$PLYMOUTH_DEFAULT_DIR/$asset" -channel RGB +level-colors "$foreground","$foreground" "$plymouth_tmp/$asset"
+    done
+  else
+    printf 'ImageMagick is required to generate the Tesseract Plymouth overlay.\n' >&2
+    exit 1
+  fi
+
+  awk -v overlay_opacity="$OVERLAY_OPACITY" '
+    /^Window\.SetBackgroundTopColor/ {
+      print "Window.SetBackgroundTopColor(0.0, 0.0, 0.0);"
+      next
+    }
+    /^Window\.SetBackgroundBottomColor/ {
+      print "Window.SetBackgroundBottomColor(0.0, 0.0, 0.0);"
+      next
+    }
+    /^logo\.image = Image\("logo\.png"\);/ {
+      print "background.image = Image(\"background.png\");"
+      print "background.image = background.image.Scale(Window.GetWidth(), Window.GetHeight());"
+      print "background.sprite = Sprite(background.image);"
+      print "background.sprite.SetX(0);"
+      print "background.sprite.SetY(0);"
+      print "background.sprite.SetOpacity(1);"
+      print "overlay.image = Image(\"overlay.png\");"
+      print "overlay.image = overlay.image.Scale(Window.GetWidth(), Window.GetHeight());"
+      print "overlay.sprite = Sprite(overlay.image);"
+      print "overlay.sprite.SetX(0);"
+      print "overlay.sprite.SetY(0);"
+      print "overlay.sprite.SetOpacity(" overlay_opacity ");"
+      print "logo.image = Image(\"logo.png\");"
+      next
+    }
+    /^logo\.sprite\.SetOpacity/ {
+      print "logo.sprite.SetOpacity(0);"
+      next
+    }
+    { print }
+  ' "$PLYMOUTH_DEFAULT_SCRIPT" >"$plymouth_tmp/omarchy.script"
+
+  cat >"$plymouth_tmp/tesseract.plymouth" <<EOF
+[Plymouth Theme]
+Name=Tesseract
+Description=Tesseract boot unlock theme using the active Tesseract background
+ModuleName=script
+
+[script]
+ImageDir=$PLYMOUTH_DIR
+ScriptFile=$PLYMOUTH_DIR/omarchy.script
+EOF
+
+  ensure_dir "$PLYMOUTH_DIR"
+
+  for file in "$plymouth_tmp"/*; do
+    if install_if_changed "$file" "$PLYMOUTH_DIR/$(basename "$file")"; then
+      changed=1
+    fi
+  done
+
+  if [[ "$current_plymouth_theme" != "tesseract" ]]; then
+    sudo plymouth-set-default-theme tesseract
+    changed=1
+  fi
+
+  if install_if_changed "$plymouth_tmp/.tesseract-manifest" "$PLYMOUTH_MANIFEST"; then
+    changed=1
+  fi
+
+  if (( FORCE || changed )); then
+    if command -v limine-mkinitcpio >/dev/null 2>&1; then
+      sudo limine-mkinitcpio
+    else
+      sudo mkinitcpio -P
+    fi
+    printf 'Installed Tesseract Plymouth boot theme.\n'
+  else
+    printf 'Tesseract Plymouth boot theme already up to date.\n'
+  fi
+}
+
+require_file "$BACKGROUND"
+require_file "$COLORS_FILE"
+
+install_sddm_theme
+install_plymouth_theme
+
+remove_retired_login_theme() {
+  sudo rm -rf /usr/share/sddm/themes/rgwos
+  sudo rm -f /etc/sddm.conf.d/zz-rgwos-theme.conf
+  if [[ -d /usr/share/plymouth/themes/rgwos ]]; then
+    local current
+    current="$(plymouth-set-default-theme 2>/dev/null || true)"
+    if [[ "$current" != "rgwos" ]]; then
+      sudo rm -rf /usr/share/plymouth/themes/rgwos
+    fi
+  fi
+}
+
+remove_retired_login_theme
+
+printf 'Tesseract login theme installation complete.\n'

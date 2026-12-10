@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+
+set -u
+
+[[ ${1:-} == "tesseract" ]] || exit 0
+
+if [[ ${TESSERACT_SKIP_LOGIN_THEME:-0} != 1 ]] && sudo -n true 2>/dev/null; then
+  "$HOME/.config/omarchy/themes/tesseract/bin/install-login-theme" >/dev/null 2>&1 || true
+fi
+
+# Undo Omarchy BrowserThemeColor for Chromium; keep the extension theme + flags.
+if [[ -x "$HOME/.local/bin/rgwos-ensure-chromium" ]]; then
+  "$HOME/.local/bin/rgwos-ensure-chromium" >/dev/null 2>&1 || true
+fi

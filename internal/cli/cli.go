@@ -13,14 +13,16 @@ import (
 	"github.com/ryangerardwilson/tesseract/internal/desktop"
 	"github.com/ryangerardwilson/tesseract/internal/keyd"
 	musicacli "github.com/ryangerardwilson/tesseract/internal/musica/cli"
+	"github.com/ryangerardwilson/tesseract/internal/peer"
 	"github.com/ryangerardwilson/tesseract/internal/quickshell"
+	"github.com/ryangerardwilson/tesseract/internal/slack"
 	"github.com/ryangerardwilson/tesseract/internal/snapshot"
 	"github.com/ryangerardwilson/tesseract/internal/tmux"
 	"github.com/ryangerardwilson/tesseract/internal/tool"
 	"github.com/ryangerardwilson/tesseract/internal/version"
 )
 
-const usage = "valid shape: tesseract open picker | tesseract open browser | tesseract open space | tesseract reload bindings | tesseract restore sessions | tesseract snapshot sessions | tesseract attach session <name> | tesseract quickshell list | tesseract quickshell select <name> | tesseract space list | tesseract space new | tesseract space focus <workspace-id> <address> | tesseract space move <workspace-id> <address> | tesseract space close <workspace-id> | tesseract display watch | tesseract display status | tesseract display pin <workspace-id> | tesseract km config | tesseract km apply | tesseract km status | tesseract musica | " + desktop.Usage + " | " + tool.Usage
+const usage = "valid shape: tesseract open picker | tesseract open browser | tesseract open space | tesseract reload bindings | tesseract restore sessions | tesseract snapshot sessions | tesseract attach session <name> | tesseract quickshell list | tesseract quickshell select <name> | tesseract space list | tesseract space new | tesseract space focus <workspace-id> <address> | tesseract space move <workspace-id> <address> | tesseract space close <workspace-id> | tesseract display watch | tesseract display status | tesseract display pin <workspace-id> | tesseract km config | tesseract km apply | tesseract km status | tesseract musica | tesseract slack | " + desktop.Usage + " | " + tool.Usage + " | " + peer.Usage
 
 const helpText = `tesseract
 tmux session picker and restore utility
@@ -153,6 +155,56 @@ features:
   tesseract tool unbind claude Global ctrl+q
   tesseract tool unbind codex composer queue
 
+  mark a session managed: one window, panes side by side, a name of letters, digits,
+  '-' and '_' that does not end in a digit; add a pane at the right; put the row back
+  after a split, new window, break-pane, or join-pane; print the managed record
+  # manage session <name> | add pane <session> [<dir>] | enforce row <session> | list managed
+  tesseract manage session abc
+  tesseract add pane abc
+  tesseract enforce row abc
+  tesseract list managed
+
+  print the peer id at a managed session's position from the left, or stamped on a pane;
+  each pane of a managed session is stamped with a c3po peer id when it is made
+  # resolve peer <session> <position> | resolve pane <pane-id>
+  tesseract resolve peer abc 3
+  tesseract resolve pane %5
+
+  print where a peer sits now, or show one line on its pane border once its agent is idle;
+  c3po uses these for report and task notices
+  # locate peer <peer-id> | notice peer <peer-id> <line>
+  tesseract locate peer 3f2a9c0d1e4b5a6c
+  tesseract notice peer 3f2a9c0d1e4b5a6c "report 4 from abc 3: c3po harness read 4"
+
+  let one peer send another reports or tasks through c3po, by address; revoke or list them
+  # grant link <session> <position> <session> <position> report|task | revoke link <id> | list links
+  tesseract grant link abc 3 xyz 1 task
+  tesseract revoke link 7
+  tesseract list links
+
+  print every peer of the managed sessions left to right: its address, what runs there, its
+  harness Session, unread messages, and running tasks, as c3po counts them, and "stale: restart"
+  when that Session started with an older harness than the installed c3po
+  # list peers [--json]
+  tesseract list peers
+
+  make the permanent root session for root agents; once made it keeps its name, is not killed,
+  and comes back on restore, attach, and when any session closes. Root panes look different,
+  and a jfdi pane from an interventionist pane. c3po asks for a free root pane and starts runs
+  # ensure root | enforce root | free root pane | start root <peer-id> jfdi|interventionist -- <command...> | end root <peer-id>
+  tesseract ensure root
+
+  the release key, prefix g, sends the focused pane's oldest pending root request to c3po
+  harness root release; prefix G declines it. c3po marks a pane with a pending request
+  # release request --pane <pane-id> | decline request --pane <pane-id> | mark request <peer-id> <line> | list requests [--json]
+  tesseract list requests
+
+  the approval view: pending jfdi and intervention requests with each requester's address and
+  an intervention's refusal, release or decline one by id, and the jfdi runs not yet explained
+  # list requests [--json] | release request <id> | decline request <id> | list unexplained [--json]
+  tesseract release request 4
+  tesseract list unexplained
+
   inside the browser, create or rename a named session
   # n | r
   n
@@ -203,6 +255,10 @@ func Run(argv []string, api *tmux.API, out io.Writer, errOut io.Writer) int {
 				fmt.Fprintln(errOut, err)
 				return 1
 			}
+			// A managed session that cannot be put back does not stop the attach.
+			if err := peer.Reapply(api); err != nil {
+				fmt.Fprintln(errOut, "tesseract: managed sessions:", err)
+			}
 		}
 		if _, err := tmux.EnsureIndexSession(api); err != nil {
 			fmt.Fprintln(errOut, err)
@@ -233,6 +289,10 @@ func runFeature(argv []string, api *tmux.API, out io.Writer, errOut io.Writer) (
 		return restoreDesktop(out, errOut), true
 	case argv[0] == "tool":
 		return tool.Run(argv[1:], out, errOut), true
+	case argv[0] == "slack":
+		return slack.Command(argv[1:]), true
+	case peer.IsCommand(argv):
+		return peer.Run(argv, api, out, errOut), true
 	case desktop.IsCommand(argv):
 		return desktop.Run(argv, out, errOut), true
 	default:
@@ -320,8 +380,10 @@ func dispatch(argv []string, api *tmux.API, out io.Writer) error {
 	case "reload":
 		return tmux.ReloadManagedConfig(api)
 	case "restore":
-		_, err := snapshot.RestoreSavedSessions(api)
-		return err
+		if _, err := snapshot.RestoreSavedSessions(api); err != nil {
+			return err
+		}
+		return peer.Reapply(api)
 	case "snapshot":
 		_, err := snapshot.WriteRuntimeSnapshotIfNonempty(api, nil)
 		return err

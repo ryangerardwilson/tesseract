@@ -22,7 +22,7 @@ const (
 
 	listSessionsFormat = "#{session_name}\t#{session_attached}\t#{session_windows}\t#{session_last_attached}\t#{session_created}"
 	listWindowsFormat  = "#{window_index}\t#{window_name}\t#{window_active}\t#{window_layout}"
-	listPanesFormat    = "#{session_name}\t#{window_index}\t#{pane_index}\t#{pane_id}\t#{pane_pid}\t#{pane_current_command}\t#{pane_current_path}\t#{pane_active}\t#{pane_title}"
+	listPanesFormat    = "#{session_name}\t#{window_index}\t#{pane_index}\t#{pane_id}\t#{pane_pid}\t#{pane_current_command}\t#{pane_current_path}\t#{pane_active}\t#{@peer_id}\t#{pane_title}"
 )
 
 var (
@@ -48,6 +48,9 @@ type Pane struct {
 	CurrentPath    string
 	Active         bool
 	Title          string
+	// PeerID is the @peer_id pane option tesseract stamps on a pane of a
+	// managed session, empty elsewhere.
+	PeerID string
 }
 
 type ProcessInfo struct {
@@ -212,10 +215,10 @@ func (api *API) ListPanes(target string) ([]Pane, error) {
 			continue
 		}
 		parts := strings.Split(line, "\t")
-		if len(parts) > 8 {
-			parts = append(parts[:8], strings.Join(parts[8:], "\t"))
+		if len(parts) > 9 {
+			parts = append(parts[:9], strings.Join(parts[9:], "\t"))
 		}
-		fields := pad(parts, 9)
+		fields := pad(parts, 10)
 		panes = append(panes, Pane{
 			SessionName:    fields[0],
 			WindowIndex:    atoi(fields[1]),
@@ -225,7 +228,8 @@ func (api *API) ListPanes(target string) ([]Pane, error) {
 			CurrentCommand: fields[5],
 			CurrentPath:    fields[6],
 			Active:         atoi(fields[7]) != 0,
-			Title:          fields[8],
+			PeerID:         fields[8],
+			Title:          fields[9],
 		})
 	}
 	sort.SliceStable(panes, func(i, j int) bool {
@@ -498,6 +502,34 @@ func (api *API) ListSessionAgentStatuses() (map[string]AgentStatus, error) {
 	return statuses, nil
 }
 
+// PaneWorking reports whether the agent in the pane is mid-turn, read as
+// the session status reads it. A pane without an agent is idle.
+func (api *API) PaneWorking(paneID string) bool {
+	panes, err := api.ListPanes("")
+	if err != nil {
+		return false
+	}
+	processes, children := api.ProcessTree()
+	for _, pane := range panes {
+		if pane.PaneID != paneID {
+			continue
+		}
+		if api.PaneAgentProcessPID(pane, processes, children) == 0 {
+			return false
+		}
+		tail := api.CapturePaneTail(pane.PaneID, 120)
+		switch {
+		case api.paneHasGrokProcess(pane, processes, children):
+			return grokPaneTextShowsWorking(tail) || grokTitleShowsWorking(pane.Title)
+		case api.paneHasClaudeProcess(pane, processes, children):
+			working, _ := stabilizeClaudeActivity(claudeTailActivity(tail), time.Now(), time.Time{})
+			return working
+		}
+		return paneTextShowsWorking(tail)
+	}
+	return false
+}
+
 func (api *API) ListClientTTYs(sessionName string) []string {
 	result, err := api.run([]string{"list-clients", "-t", SessionTarget(sessionName), "-F", "#{client_tty}"}, false)
 	if err != nil || result.ReturnCode != 0 {
@@ -635,9 +667,48 @@ func (api *API) KillSessionIfDetached(sessionName string) (bool, error) {
 	return !api.HasSession(sessionName), nil
 }
 
+// RenameSession renames a session. The root session keeps its name, no
+// session takes it, and a managed session's new name follows the managed
+// naming rule.
 func (api *API) RenameSession(currentName, newName string) error {
+	if currentName == RootSessionName || newName == RootSessionName {
+		return fmt.Errorf("%s is the permanent root session's name", RootSessionName)
+	}
+	if api.SessionIsManaged(currentName) {
+		if err := ValidManagedName(newName); err != nil {
+			return err
+		}
+	}
 	_, err := api.run([]string{"rename-session", "-t", SessionTarget(currentName), newName}, true)
 	return err
+}
+
+// RootSessionName is the permanent session that holds root agents.
+const RootSessionName = "root"
+
+// managedNameRE is a name that reads unambiguously before a position: only
+// letters, digits, '-' and '_', and no trailing digit, so "abc 3" never
+// reads as "abc3".
+var managedNameRE = regexp.MustCompile(`^[A-Za-z0-9_-]*[A-Za-z_-]$`)
+
+// ValidManagedName says why name cannot be a managed work session, or nil.
+func ValidManagedName(name string) error {
+	switch {
+	case name == RootSessionName:
+		return fmt.Errorf("%s is reserved for the root session", name)
+	case name == IndexSessionName:
+		return fmt.Errorf("%s is reserved for the index session", name)
+	case !managedNameRE.MatchString(name):
+		return fmt.Errorf("a managed session name holds only letters, digits, '-' and '_', and does not end in a digit: %q", name)
+	}
+	return nil
+}
+
+// SessionIsManaged reports whether the live session carries the
+// @tesseract_managed option tesseract sets on a managed session.
+func (api *API) SessionIsManaged(name string) bool {
+	result, err := api.run([]string{"show-options", "-qv", "-t", SessionTarget(name) + ":", "@tesseract_managed"}, false)
+	return err == nil && result.ReturnCode == 0 && strings.TrimSpace(result.Stdout) == "1"
 }
 
 func (api *API) FallbackSession(targetSession string) (string, bool, error) {
@@ -837,8 +908,8 @@ func KillSessionsSafely(api *API, sessionNames []string) (string, error) {
 		return "", fmt.Errorf("No sessions selected")
 	}
 	for _, name := range targets {
-		if name == IndexSessionName {
-			return "", fmt.Errorf("Cannot kill managed session: %s", IndexSessionName)
+		if name == IndexSessionName || name == RootSessionName {
+			return "", fmt.Errorf("Cannot kill managed session: %s", name)
 		}
 	}
 	for _, name := range targets {
@@ -924,6 +995,13 @@ func (api *API) run(args []string, check bool) (CommandResult, error) {
 		return result, fmt.Errorf("%s", result.ErrorText())
 	}
 	return result, nil
+}
+
+// Command runs one tmux command and returns its stdout. A non-zero exit is
+// an error carrying tmux's message.
+func (api *API) Command(args ...string) (string, error) {
+	result, err := api.run(args, true)
+	return result.Stdout, err
 }
 
 func (api *API) numericOption(args []string, fallback int) int {
