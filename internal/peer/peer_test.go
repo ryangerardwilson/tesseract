@@ -511,8 +511,16 @@ func TestReleaseKeyAndRequestMark(t *testing.T) {
 		t.Fatalf("list requests %q", out)
 	}
 	mustTmux(t, api, "source-file", filepath.Join("..", "..", "tmux", "tmux.conf.d", "60-session-controls.conf"))
-	if got := mustTmux(t, api, "list-keys", "-T", "prefix", "g"); !strings.Contains(got, "release request --pane") {
+	if got := mustTmux(t, api, "list-keys", "-T", "prefix", "g"); !strings.Contains(got, "\" release ") {
 		t.Fatalf("release key binding %q", got)
+	}
+	fakeReply(t, api, "harness-root-pending---json", `[{"id":4,"kind":"jfdi","peer":"peer1","want":"one"},{"id":5,"kind":"jfdi","peer":"peer1","want":"two"},{"id":6,"kind":"intervention","peer":"peer1","want":"keep"}]`)
+	fakeReply(t, api, "harness-root-release-4", "released jfdi request 4\n")
+	fakeReply(t, api, "harness-root-release-5", "released jfdi request 5\n")
+	out, code = cli(t, api, "release")
+	calls := fakeCalls(t, api)
+	if code != 0 || !strings.Contains(out, "released jfdi request 4") || !strings.Contains(out, "released jfdi request 5") || !strings.Contains(calls, "harness root release 4") || !strings.Contains(calls, "harness root release 5") || strings.Contains(calls, "harness root release 6") {
+		t.Fatalf("release all jfdi: %d %s\n%s", code, out, calls)
 	}
 	for _, key := range []string{"K", "R"} {
 		if got := mustTmux(t, api, "list-keys", "-T", "prefix", key); !strings.Contains(got, "root") {

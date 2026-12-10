@@ -245,6 +245,32 @@ func listRequests(api *tmux.API, asJSON bool, out io.Writer) error {
 	return nil
 }
 
+// ReleaseJFDI releases every pending jfdi request. An intervention stays
+// pending. No request id is taken.
+func ReleaseJFDI(api *tmux.API, out io.Writer) error {
+	rows, err := pending(api)
+	if err != nil {
+		return err
+	}
+	var first error
+	n := 0
+	for _, r := range rows {
+		if r.Kind != "jfdi" {
+			continue
+		}
+		n++
+		got, err := c3po(api, "harness", "root", "release", fmt.Sprint(r.ID))
+		fmt.Fprint(out, got)
+		if err != nil && first == nil {
+			first = err
+		}
+	}
+	if n == 0 {
+		fmt.Fprintln(out, "no pending jfdi request")
+	}
+	return first
+}
+
 // DecideByID releases or declines one request from the approval view.
 func DecideByID(api *tmux.API, id, verb string, out io.Writer) error {
 	got, err := c3po(api, "harness", "root", verb, id)

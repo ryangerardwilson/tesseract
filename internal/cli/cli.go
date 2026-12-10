@@ -199,15 +199,16 @@ features:
   # ensure root | enforce root | free root pane | start root <peer-id> jfdi|interventionist -- <command...> | end root <peer-id>
   tesseract ensure root
 
-  the release key, prefix g, sends the focused pane's oldest pending root request to c3po
-  harness root release; prefix G declines it. c3po marks a pane with a pending request
-  # release request --pane <pane-id> | decline request --pane <pane-id> | mark request <peer-id> <line> | list requests [--json]
-  tesseract list requests
+  the release key, prefix g, runs tesseract release, which releases every pending
+  jfdi request. prefix G declines the focused pane's oldest pending request.
+  c3po marks a pane with a pending request
+  # release | decline request --pane <pane-id> | mark request <peer-id> <line> | list requests [--json]
+  tesseract release
 
   the approval view: pending jfdi and intervention requests with each requester's address and
   an intervention's refusal, release or decline one by id, and the jfdi runs not yet explained
   # list requests [--json] | release request <id> | decline request <id> | list unexplained [--json]
-  tesseract release request 4
+  tesseract release
   tesseract list unexplained
 
   inside the browser, create or rename a named session
