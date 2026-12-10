@@ -6,9 +6,16 @@ import (
 	"github.com/ryangerardwilson/tesseract/internal/tmux"
 )
 
-const InactiveSessionDays = 10
+// InactiveSessionDays is how long a detached session may go unaccessed
+// before snapshot and restore drop it. The index and root sessions are kept.
+const InactiveSessionDays = 30
 
 const inactiveSessionMaxAge = InactiveSessionDays * 24 * time.Hour
+
+// keptSession reports whether name is never dropped for inactivity.
+func keptSession(name string) bool {
+	return name == tmux.IndexSessionName || name == tmux.RootSessionName
+}
 
 func savedSessionAccesses(saved *SavedSnapshot) map[string]int64 {
 	accesses := map[string]int64{}
@@ -44,7 +51,7 @@ func inactiveSessionNames(sessions []tmux.Session, previous map[string]int64, no
 	cutoff := now.Add(-inactiveSessionMaxAge).Unix()
 	inactive := make([]string, 0)
 	for _, session := range sessions {
-		if session.Name == tmux.IndexSessionName || session.Attached > 0 {
+		if keptSession(session.Name) || session.Attached > 0 {
 			continue
 		}
 		lastAccessed := runtimeSessionLastAccessed(session, previous[session.Name], now.Unix())
@@ -92,7 +99,7 @@ func retainedSavedSnapshot(saved *SavedSnapshot, now time.Time) (*SavedSnapshot,
 			changed = true
 		}
 		session.LastAccessed = lastAccessed
-		if session.Name != tmux.IndexSessionName && lastAccessed < cutoff {
+		if !keptSession(session.Name) && lastAccessed < cutoff {
 			changed = true
 			continue
 		}

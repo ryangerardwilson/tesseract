@@ -194,6 +194,7 @@ func TestInactiveSessionNames(t *testing.T) {
 		{Name: "recent", LastAttached: int(cutoff + 1)},
 		{Name: "attached", Attached: 1, LastAttached: int(cutoff - 100)},
 		{Name: tmux.IndexSessionName, LastAttached: int(cutoff - 100)},
+		{Name: tmux.RootSessionName, LastAttached: int(cutoff - 100)},
 		{Name: "restored-stale", Created: int(now.Unix())},
 		{Name: "restored-recent", Created: int(cutoff - 100)},
 		{Name: "new-stale", Created: int(cutoff - 1)},
@@ -209,6 +210,20 @@ func TestInactiveSessionNames(t *testing.T) {
 	}
 }
 
+func TestInactiveSessionsWaitThirtyDays(t *testing.T) {
+	now := time.Unix(2_000_000_000, 0)
+	day := int64(24 * time.Hour / time.Second)
+	sessions := []tmux.Session{
+		{Name: "eleven-days", LastAttached: int(now.Unix() - 11*day)},
+		{Name: "twenty-nine-days", LastAttached: int(now.Unix() - 29*day)},
+		{Name: "thirty-one-days", LastAttached: int(now.Unix() - 31*day)},
+	}
+	want := []string{"thirty-one-days"}
+	if got := inactiveSessionNames(sessions, nil, now); !reflect.DeepEqual(got, want) {
+		t.Fatalf("inactiveSessionNames() = %v, want %v", got, want)
+	}
+}
+
 func TestRetainedSavedSnapshotMigratesAndPrunes(t *testing.T) {
 	now := time.Unix(2_000_000_000, 0)
 	cutoff := now.Add(-inactiveSessionMaxAge).Unix()
@@ -220,6 +235,7 @@ func TestRetainedSavedSnapshotMigratesAndPrunes(t *testing.T) {
 			{Name: "stale", LastAccessed: cutoff - 1},
 			{Name: "exact", LastAccessed: cutoff},
 			{Name: tmux.IndexSessionName, LastAccessed: cutoff - 100},
+			{Name: tmux.RootSessionName, LastAccessed: cutoff - 100},
 		},
 	}
 
@@ -231,7 +247,7 @@ func TestRetainedSavedSnapshotMigratesAndPrunes(t *testing.T) {
 	for _, session := range retained.Sessions {
 		gotNames = append(gotNames, session.Name)
 	}
-	wantNames := []string{"legacy", "exact", tmux.IndexSessionName}
+	wantNames := []string{"legacy", "exact", tmux.IndexSessionName, tmux.RootSessionName}
 	if !reflect.DeepEqual(gotNames, wantNames) {
 		t.Fatalf("retained sessions = %v, want %v", gotNames, wantNames)
 	}

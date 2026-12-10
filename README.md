@@ -412,7 +412,8 @@ tesseract snapshot sessions
 `tesseract restore sessions` restores missing saved sessions and skips names that
 already exist. `tesseract snapshot sessions` saves the current non-index tmux sessions
 only when at least one exists. By default, snapshot and restore close or skip
-detached non-index sessions that have not been accessed for more than 10 days.
+detached sessions other than index and root that have not been accessed for more
+than 30 days.
 Attached sessions are always protected, and last-access time persists across
 tmux server restarts so restoring a session does not reset its age.
 
