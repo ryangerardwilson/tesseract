@@ -131,6 +131,12 @@ features:
   # apply desktop
   tesseract apply desktop
 
+  write a theme directory onto ~/.config/omarchy/themes/tesseract and, while
+  tesseract is the live theme, ~/.local/state/omarchy/current/theme, then reload
+  the background on screen when it is one of the theme's files
+  # apply theme [<dir>]   (default ./theme)
+  tesseract apply theme
+
   print the desktop record, one tab-separated row per line
   # list desktop
   tesseract list desktop

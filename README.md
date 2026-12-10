@@ -488,6 +488,7 @@ tesseract register plugin acme.weather https://github.com/acme/omarchy-weather.g
 tesseract unregister bind "SUPER + E"
 tesseract list desktop
 tesseract apply desktop
+tesseract apply theme
 tesseract restore desktop
 ```
 
@@ -504,6 +505,14 @@ tesseract restore desktop
   enables plugins with `omarchy plugin enable` or `omarchy plugin add`, and
   installs the Omarchy `post-update`, `theme-set`, and `font-set` hooks that run
   it again after an update or a menu change.
+- `apply theme [<dir>]` writes a theme directory, `./theme` by default, onto
+  `~/.config/omarchy/themes/tesseract` and, while tesseract is the live theme,
+  onto `~/.local/state/omarchy/current/theme`, the copy Alacritty and the
+  background read. It runs neither `install.sh` nor `omarchy theme set`, leaves
+  the files `omarchy theme set` generated, and reloads a background on screen
+  that is one of the theme's files with `omarchy shell background setInstant`.
+  Inside a c3po harness Session the broker stages the Session's `theme/` for the
+  operator instead.
 - `restore desktop` rebuilds a new machine: theme install then set, font,
   background, plugins, Hyprland, then `km apply`. It stops when the recorded
   font is not installed. It writes `~/.config/km/keyd.config` from the record

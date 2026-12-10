@@ -14,7 +14,7 @@ const Usage = "tesseract set theme <id> [--from <git-url>] | tesseract set font 
 	"tesseract register bind <chord> <command...> | tesseract register layer <namespace> <rule...> | " +
 	"tesseract register plugin <id> <source> | " +
 	"tesseract unregister bind <chord> | tesseract unregister layer <namespace> | tesseract unregister plugin <id> | " +
-	"tesseract list desktop | tesseract apply desktop | tesseract snapshot desktop | tesseract restore desktop"
+	"tesseract list desktop | tesseract apply desktop | tesseract apply theme [<dir>] | tesseract snapshot desktop | tesseract restore desktop"
 
 // IsCommand reports whether argv is a desktop command Run handles. None
 // prepares or touches tmux. restore desktop ends with km apply, so
@@ -26,7 +26,9 @@ func IsCommand(argv []string) bool {
 	switch argv[0] {
 	case "set", "register", "unregister":
 		return true
-	case "list", "apply", "snapshot":
+	case "apply":
+		return argv[1] == "desktop" || argv[1] == "theme"
+	case "list", "snapshot":
 		return argv[1] == "desktop"
 	}
 	return false
@@ -42,6 +44,13 @@ func Run(argv []string, out io.Writer, errOut io.Writer) int {
 }
 
 func dispatch(argv []string, out io.Writer, errOut io.Writer) error {
+	if len(argv) >= 2 && len(argv) <= 3 && argv[0] == "apply" && argv[1] == "theme" {
+		src := defaultThemeSource
+		if len(argv) == 3 {
+			src = argv[2]
+		}
+		return applyThemeDir(src, out, errOut)
+	}
 	if len(argv) == 2 && argv[1] == "desktop" {
 		switch argv[0] {
 		case "list":
