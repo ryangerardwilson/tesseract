@@ -93,3 +93,30 @@ func TestSQLXRootSkipsS3(t *testing.T) {
 		t.Fatalf("SQLX_ROOT reached s3: %v", err)
 	}
 }
+
+func TestPublishExistingSkipsMissingFilesAndStopsAtAFailedPut(t *testing.T) {
+	log := stubPath(t)
+	for _, name := range []string{"one", "two"} {
+		path := File(name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	copied, err := PublishExisting("one", "missing", "two")
+	if err != nil || strings.Join(copied, ",") != "one,two" {
+		t.Fatalf("PublishExisting = %q, %v", copied, err)
+	}
+	if data, _ := os.ReadFile(log); strings.Contains(string(data), "missing") {
+		t.Fatalf("a missing file was put: %s", data)
+	}
+
+	t.Setenv("S3_PUT", "access denied")
+	copied, err = PublishExisting("one", "two")
+	if err == nil || len(copied) != 0 {
+		t.Fatalf("PublishExisting after a failed put = %q, %v", copied, err)
+	}
+}

@@ -313,34 +313,13 @@ install_from_binary() {
   finalize_install
 }
 
-source_build_version() {
-  local source_path="$1"
-  local version commit
-  version="$(sed -n 's/^[[:space:]]*var Version[[:space:]]*= *"\([^"]*\)".*/\1/p' "$source_path/internal/version/version.go" | head -1)"
-  if [[ -z "$version" ]]; then
-    version="0.0.0"
-  fi
-  commit="$(git -C "$source_path" rev-parse --short HEAD 2>/dev/null || true)"
-  if [[ -z "$commit" ]]; then
-    printf '%s\n' "$version"
-    return
-  fi
-  if [[ -n "$(git -C "$source_path" status --porcelain --untracked-files=normal -- . 2>/dev/null)" ]]; then
-    commit="${commit}-dirty"
-  fi
-  printf '%s+%s\n' "$version" "$commit"
-}
-
 install_from_source() {
   local source_path="$1"
   migrate_legacy_state
-  local build_version
   require_command go
-  build_version="$(source_build_version "$source_path")"
   mkdir -p "$INSTALL_DIR"
-  (cd "$source_path" && GOWORK=off go build \
-    -ldflags "-X github.com/ryangerardwilson/tesseract/internal/version.Version=${build_version}" \
-    -o "${INSTALL_DIR}/${APP}" ./cmd/tesseract)
+  # The binary's version is the internal/version constant, with no commit.
+  (cd "$source_path" && GOWORK=off go build -o "${INSTALL_DIR}/${APP}" ./cmd/tesseract)
   chmod 755 "${INSTALL_DIR}/${APP}"
   finalize_install
 }

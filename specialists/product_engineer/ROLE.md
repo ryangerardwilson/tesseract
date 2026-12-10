@@ -72,4 +72,4 @@ repo-local operating constraints.
 - `install.sh` owns the managed tmux config under `~/.config/tmux/` and should regenerate the entrypoint, ordered fragments, and helper scripts from embedded `tmux/` assets on every install or upgrade.
 - `install.sh` should remove tesseract-managed legacy files such as `~/.config/tmux/tm.conf`, `~/.tmux/tm.conf`, and tesseract-managed `~/.tmux.conf` shims so Omarchy and fresh tmux reloads converge on the same config path.
 - Do not hand-edit the managed tmux config except for short-lived local testing. After testing, move the change into `~/OpenSource/tesseract/`, then use the app install or release-upgrade path so `~/.config/tmux/` is regenerated from the app.
-- Tagged builds stamp `internal/version.Version` with Go ldflags; source checkouts keep the runtime version at `0.0.0`.
+- Tagged builds stamp `internal/version.Version` with Go ldflags; a source install prints the constant as is. Never append a commit, `+`, or `-dirty` to the version.

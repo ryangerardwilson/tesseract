@@ -11,7 +11,7 @@ import (
 )
 
 // Usage is the valid shapes of the peer commands.
-const Usage = "tesseract manage session <name> | tesseract add pane <session> [<dir>] | tesseract enforce row <session> | tesseract list managed | tesseract resolve peer <session> <position> | tesseract resolve pane <pane-id> | tesseract locate peer <peer-id> | tesseract notice peer <peer-id> <line> | tesseract ask peer <peer-id> <line> | tesseract grant link <session> <position> <session> <position> report|task|ask | tesseract revoke link <id> | tesseract list links | tesseract list peers [--json] | tesseract ensure root | tesseract enforce root | tesseract free root pane | tesseract start root <peer-id> jfdi|interventionist -- <command...> | tesseract end root <peer-id> | tesseract mark request <peer-id> <line> | tesseract release | tesseract decline request --pane <pane-id> | tesseract decline request <id> | tesseract list requests [--json] | tesseract list unexplained [--json]"
+const Usage = "tesseract manage session <name> | tesseract start session <dir> [--attach] [--env NAME=VALUE]... -- <command...> | tesseract resolve session <pane-id> | tesseract stamp pane <pane-id> | tesseract add pane <session> [<dir>] | tesseract enforce row <session> | tesseract list managed | tesseract resolve peer <session> <position> | tesseract resolve pane <pane-id> | tesseract locate peer <peer-id> | tesseract notice peer <peer-id> <line> | tesseract ask peer <peer-id> <line> | tesseract grant link <session> <position> <session> <position> report|task|ask | tesseract revoke link <id> | tesseract list links | tesseract list peers [--json] | tesseract ensure root | tesseract enforce root | tesseract free root pane | tesseract start root <peer-id> jfdi|interventionist -- <command...> | tesseract end root <peer-id> | tesseract mark request <peer-id> <line> | tesseract release | tesseract decline request --pane <pane-id> | tesseract decline request <id> | tesseract list requests [--json] | tesseract list unexplained [--json]"
 
 // IsCommand reports whether argv is a peer command.
 func IsCommand(argv []string) bool {
@@ -22,7 +22,7 @@ func IsCommand(argv []string) bool {
 		return false
 	}
 	switch argv[0] + " " + argv[1] {
-	case "manage session", "add pane", "enforce row", "list managed", "resolve peer", "resolve pane", "locate peer",
+	case "manage session", "start session", "resolve session", "stamp pane", "add pane", "enforce row", "list managed", "resolve peer", "resolve pane", "locate peer",
 		"notice peer", "__deliver notice", "ask peer", "__deliver ask", "grant link", "revoke link", "list links", "list peers",
 		"ensure root", "enforce root", "free root", "start root", "end root", "mark request", "release request", "decline request", "list requests", "list unexplained":
 		return true
@@ -50,6 +50,20 @@ func run(argv []string, api *tmux.API, out io.Writer) error {
 		m, err := Manage(api, args[0], "work")
 		if err == nil {
 			fmt.Fprintf(out, "%s\t%s\t%s\n", m.Name, m.Kind, m.ID)
+		}
+		return err
+	case words == "start session":
+		return startSession(api, args, out)
+	case words == "resolve session" && len(args) == 1:
+		p, err := PaneSession(api, args[0])
+		if err == nil {
+			fmt.Fprintf(out, "%s\t%s\t%d\n", p.Session, or(p.Kind, "-"), p.PID)
+		}
+		return err
+	case words == "stamp pane" && len(args) == 1:
+		id, err := StampPane(api, args[0])
+		if err == nil {
+			fmt.Fprintln(out, id)
 		}
 		return err
 	case words == "add pane" && (len(args) == 1 || len(args) == 2):
@@ -147,6 +161,31 @@ func run(argv []string, api *tmux.API, out io.Writer) error {
 		return err
 	}
 	return fmt.Errorf("valid shape: %s", Usage)
+}
+
+// startSession is tesseract start session: it prints the new session's
+// name and pane, or with --attach becomes the tmux client attached to it.
+func startSession(api *tmux.API, args []string, out io.Writer) error {
+	dir, attachTo, env, argv, err := parseStart(args)
+	if err != nil {
+		return err
+	}
+	s, err := StartSession(api, dir, env, argv)
+	if err != nil {
+		return err
+	}
+	if attachTo {
+		return attach(api, s.Name)
+	}
+	fmt.Fprintf(out, "%s\t%s\n", s.Name, s.Pane)
+	return nil
+}
+
+func or(v, fallback string) string {
+	if v != "" {
+		return v
+	}
+	return fallback
 }
 
 // listLinks prints c3po's links with each peer at its live address.

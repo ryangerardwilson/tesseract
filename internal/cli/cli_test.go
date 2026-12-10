@@ -198,3 +198,14 @@ func TestHelpListsToolCommands(t *testing.T) {
 		}
 	}
 }
+
+func TestHelpListsReboot(t *testing.T) {
+	var out bytes.Buffer
+	var errOut bytes.Buffer
+
+	Run([]string{"help"}, tmux.NewAPI(map[string]string{"HOME": t.TempDir()}), &out, &errOut)
+
+	if !strings.Contains(out.String(), "tesseract reboot") || !strings.Contains(usage, "tesseract reboot") {
+		t.Fatal("help or usage is missing tesseract reboot")
+	}
+}

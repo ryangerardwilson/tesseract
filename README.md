@@ -115,6 +115,7 @@ tesseract display watch
 tesseract reload bindings
 tesseract restore sessions
 tesseract snapshot sessions
+tesseract reboot
 tesseract attach session root
 tesseract list desktop
 tesseract apply desktop
@@ -129,9 +130,10 @@ tesseract version
 tesseract upgrade
 ```
 
-`tesseract version` prints the installed runtime version. Source checkouts keep the
-Go runtime version at `0.0.0`; tagged release artifacts stamp the real release
-version during the release workflow.
+`tesseract version` prints the installed runtime version, the semantic version
+alone. A source install prints the `internal/version` constant; tagged release
+artifacts stamp the release version during the release workflow. The git commit
+is not part of the version.
 
 ### Radial Session Picker
 
@@ -428,7 +430,7 @@ Restore behavior:
 - resumes GLM-via-Codex panes with `codex --profile zai resume <thread_id>`
 - resumes Grok panes with `grok --resume <session-id>` (Grok Build TUI sessions in `~/.grok/sessions/`)
 - reopens non-AI panes as shells in the saved working directory
-- marks each restored session seen, so the session picker does not show a restart as unseen agent work
+- marks each restored session seen, so the session picker does not show a restart as unseen agent work; work its agents do while they come back up stays seen until the operator attaches the session
 
 This restores tmux layout and AI conversations (Codex + Grok Build). It does not
 checkpoint arbitrary in-memory process state mid-flight. Status detection,
@@ -443,6 +445,29 @@ tesseract attach session root
 If `root` already exists, `tesseract` attaches to it outside tmux or switches the current client to it inside tmux. If it does not exist yet, `tesseract` creates `root` first and then takes you there.
 
 When killing sessions, `tesseract` moves attached clients off the target session(s) before killing them. If there is no other session available, it creates a temporary fallback session so the kill can complete safely.
+
+## Reboot
+
+```bash
+tesseract reboot
+```
+
+`tesseract reboot` saves first and reboots only when every save succeeded:
+
+1. `tesseract snapshot sessions`, then a checked s3 upload of tesseract's own
+   databases (`tesseract`, `tesseract-peers`, `tesseract-desktop`,
+   `tesseract-tools`). They live under `$XDG_RUNTIME_DIR`, which a reboot
+   empties, so a copy only on local disk is not enough.
+2. `nebula keep sweep`, so a database that changed since its last upload is
+   marked.
+3. `nebula keep flush --timeout 10m`, then `nebula keep status`. Every database
+   keep tracks must be caught up.
+
+It prints one line naming what was saved, then runs `sync` and
+`systemctl reboot`. A failed step, or any keep name still lagging, is printed
+and nothing reboots. When polkit or an inhibitor refuses `systemctl reboot`,
+the command says so and exits non-zero; it never forces a reboot. On the next
+boot `tesseract-restore.service` restores the sessions from the saved record.
 
 ## Desktop
 
@@ -508,6 +533,8 @@ tesseract list links
 ```
 
 `manage session` marks the session. Its name is letters, digits, `-`, and `_`, with no spaces, and it may end in a digit: `r2d2` is a name, and `r2d2 1` is its first pane. `root` is reserved. New panes are added at the right. A vertical split, a new window, break-pane, or join-pane is put back into that row. Each pane is stamped with a c3po peer id. `resolve peer` reads the live left-to-right order and prints that id. `list peers` prints every peer's address, what is running there, unread reports, and running tasks. A Session that started on an older c3po is marked `stale: restart`.
+
+Typing `claude`, `codex`, or `grok` starts the agent in a managed session. The bare name runs `c3po claude` (or `codex`, `grok`), which asks tesseract where the pane is with `tesseract resolve session <pane-id>`. In a work session that is not managed yet, c3po runs `tesseract manage session <name>` first; a name `manage session` refuses is a refusal, and nothing is renamed. Outside tmux, `tesseract start session <dir> -- <command>` makes a detached managed work session named from the directory (letters, digits, `-`, and `_`, the next free `-2`, `-3` when taken, never `root`), stamps its pane, and runs the agent there; with `--attach` the process becomes that session's tmux client. The root session is already managed: c3po stamps a root pane that has no peer with `tesseract stamp pane <pane-id>`, and the agent runs there unconfined.
 
 `grant link` and `revoke link` call c3po. A link allows `report`, `task`, or `ask`. Tesseract stores no messages and no links. A notice is one line kept on the peer's pane, set once the agent is idle, and it never includes the message body.
 

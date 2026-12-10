@@ -25,12 +25,15 @@ const sessionSnapshotModel = "model session_snapshot\n" +
 
 // Only the quickshell list poll and restore write session_agent (agent.go).
 // settled_at is null until agent work stops, and seen_at is null until the
-// session is attached or restored.
+// session is attached or restored. restored_at is the restore time until the
+// poll first sees the session attached, null otherwise. Prepare adds it to an older file as a nullable column, so it
+// needs no rebuild and no version: an older tesseract leaves it alone.
 const sessionAgentModel = "model session_agent\n" +
 	"  session_id integer primary key references session_snapshot(id) on delete cascade\n" +
 	"  was_working integer not null\n" +
 	"  settled_at integer\n" +
 	"  seen_at integer\n" +
+	"  restored_at integer\n" +
 	"  check (was_working in (0, 1))\n"
 
 const windowSnapshotModel = "model window_snapshot\n" +

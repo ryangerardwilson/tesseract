@@ -156,6 +156,27 @@ func PublishObject(path, name string) error {
 	return nil
 }
 
+// PublishExisting copies each named database whose file exists to s3 and
+// returns the names it copied. It stops at the first failed put and does
+// nothing under SQLX_ROOT.
+func PublishExisting(names ...string) ([]string, error) {
+	if os.Getenv("SQLX_ROOT") != "" {
+		return nil, nil
+	}
+	var copied []string
+	for _, name := range names {
+		path := File(name)
+		if _, err := os.Stat(path); os.IsNotExist(err) {
+			continue
+		}
+		if err := PublishObject(path, name); err != nil {
+			return copied, err
+		}
+		copied = append(copied, name)
+	}
+	return copied, nil
+}
+
 func runS3(bin string, args []string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()

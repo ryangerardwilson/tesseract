@@ -90,6 +90,41 @@ func TestNextAgentStateMarksUnseenWork(t *testing.T) {
 			wantSeen: 10,
 		},
 		{
+			name:  "the first settle after a restore is seen",
+			start: restoredAgentState(agentState{WasWorking: true, SettledAt: 50, SeenAt: 10}, 90),
+			polls: []agentPoll{
+				{at: 95},
+				{at: 100, total: 1, working: 1},
+				{at: 110, total: 1},
+				{at: 120, total: 1},
+			},
+			wantSettled: 110,
+			wantSeen:    110,
+		},
+		{
+			name:  "an idle poll does not end the restore",
+			start: restoredAgentState(agentState{WasWorking: true, SettledAt: 50, SeenAt: 10}, 90),
+			polls: []agentPoll{
+				{at: 100, total: 1},
+				{at: 110, total: 1, working: 1},
+				{at: 120, total: 1},
+			},
+			wantSettled: 120,
+			wantSeen:    120,
+		},
+		{
+			name:  "attaching ends the restore",
+			start: restoredAgentState(agentState{}, 90),
+			polls: []agentPoll{
+				{at: 100, attached: true, total: 1, working: 1},
+				{at: 110, total: 1, working: 1},
+				{at: 120, total: 1},
+			},
+			wantSettled: 120,
+			wantSeen:    100,
+			wantUnseen:  true,
+		},
+		{
 			name: "an agent that never worked is not unseen",
 			polls: []agentPoll{
 				{at: 100, total: 1},
@@ -115,6 +150,38 @@ func TestNextAgentStateMarksUnseenWork(t *testing.T) {
 				t.Fatalf("agentUnseen() = %v, want %v", got, test.wantUnseen)
 			}
 		})
+	}
+}
+
+func TestRestoreStaysSeenUntilAttached(t *testing.T) {
+	state := restoredAgentState(agentState{WasWorking: true, SettledAt: 50, SeenAt: 10}, 90)
+	step := func(at int64, attached bool, working int) bool {
+		activity := AgentActivity{Name: "alpha", Attached: attached, Total: 1, Working: working}
+		state = nextAgentState(state, activity, at)
+		return agentUnseen(state, activity)
+	}
+
+	// The restored agent is idle for a poll while it starts, then works
+	// and settles again, all before the operator attaches.
+	for _, poll := range []agentPoll{{at: 100}, {at: 110, working: 1}, {at: 120}} {
+		if step(poll.at, false, poll.working) {
+			t.Fatalf("unseen at %d with state %#v, want seen until attached", poll.at, state)
+		}
+	}
+	if state.RestoredAt != 90 || state.SettledAt != 120 {
+		t.Fatalf("state = %#v, want the restore marker kept and settled at 120", state)
+	}
+
+	if step(130, true, 0) {
+		t.Fatalf("unseen after attach with state %#v", state)
+	}
+	if state.RestoredAt != 0 || state.SeenAt != 130 {
+		t.Fatalf("state after attach = %#v, want the marker cleared and seen at 130", state)
+	}
+
+	step(140, false, 1)
+	if !step(150, false, 0) {
+		t.Fatalf("state = %#v, want work settled detached after the attach unseen", state)
 	}
 }
 
@@ -239,23 +306,43 @@ func TestRestoreMarksRestoredSessionsSeen(t *testing.T) {
 		t.Fatalf("RestoreSavedSessions() = %#v, want only alpha restored", result)
 	}
 	alpha := agentTestState(t, home, "alpha")
-	if alpha.WasWorking || alpha.SeenAt < now || alpha.SeenAt < alpha.SettledAt {
-		t.Fatalf("restored alpha state = %#v, want seen at restore and not working", alpha)
+	if alpha.WasWorking || alpha.SeenAt < now || alpha.SeenAt < alpha.SettledAt || alpha.RestoredAt < now {
+		t.Fatalf("restored alpha state = %#v, want seen and restored at restore and not working", alpha)
 	}
 
+	// The restored agent comes back up detached: it is idle for a poll
+	// while it starts, then works and goes idle. All of it is part of the
+	// restore until the operator attaches.
 	idle := []AgentActivity{
 		{Name: "alpha", Total: 1},
 		{Name: "bar", Total: 1},
 	}
-	for _, at := range []int64{now + 10, now + 20} {
+	working := []AgentActivity{
+		{Name: "alpha", Total: 1, Working: 1},
+		{Name: "bar", Total: 1, Working: 1},
+	}
+	poll(t, home, now+5, idle)
+	poll(t, home, now+10, working)
+	for _, at := range []int64{now + 20, now + 30} {
 		if unseen := poll(t, home, at, idle); unseen["alpha"] || !unseen["bar"] {
 			t.Fatalf("unseen at %d = %v, want only bar, which restore did not bring back", at, unseen)
 		}
 	}
+	if alpha := agentTestState(t, home, "alpha"); alpha.RestoredAt == 0 || alpha.SeenAt < alpha.SettledAt {
+		t.Fatalf("alpha state = %#v, want still restored and seen before an attach", alpha)
+	}
 
-	// Work that settles after the restore while detached is still unseen.
-	poll(t, home, now+30, []AgentActivity{{Name: "alpha", Total: 1, Working: 1}})
-	if unseen := poll(t, home, now+40, idle); !unseen["alpha"] {
+	// Attaching ends the restore and stays seen.
+	if unseen := poll(t, home, now+40, []AgentActivity{{Name: "alpha", Attached: true, Total: 1}}); unseen["alpha"] {
+		t.Fatalf("unseen = %v, want alpha seen after attach", unseen)
+	}
+	if alpha := agentTestState(t, home, "alpha"); alpha.RestoredAt != 0 || alpha.SeenAt != now+40 {
+		t.Fatalf("alpha state after attach = %#v, want the marker cleared and seen at the attach", alpha)
+	}
+
+	// Work that starts and settles while detached after that is unseen.
+	poll(t, home, now+50, []AgentActivity{{Name: "alpha", Total: 1, Working: 1}})
+	if unseen := poll(t, home, now+60, idle); !unseen["alpha"] {
 		t.Fatalf("unseen = %v, want alpha after work settled detached", unseen)
 	}
 }

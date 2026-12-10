@@ -15,6 +15,7 @@ import (
 	musicacli "github.com/ryangerardwilson/tesseract/internal/musica/cli"
 	"github.com/ryangerardwilson/tesseract/internal/peer"
 	"github.com/ryangerardwilson/tesseract/internal/quickshell"
+	"github.com/ryangerardwilson/tesseract/internal/reboot"
 	"github.com/ryangerardwilson/tesseract/internal/slack"
 	"github.com/ryangerardwilson/tesseract/internal/snapshot"
 	"github.com/ryangerardwilson/tesseract/internal/tmux"
@@ -22,7 +23,7 @@ import (
 	"github.com/ryangerardwilson/tesseract/internal/version"
 )
 
-const usage = "valid shape: tesseract open picker | tesseract open browser | tesseract open space | tesseract reload bindings | tesseract restore sessions | tesseract snapshot sessions | tesseract attach session <name> | tesseract quickshell list | tesseract quickshell select <name> | tesseract space list | tesseract space new | tesseract space focus <workspace-id> <address> | tesseract space move <workspace-id> <address> | tesseract space close <workspace-id> | tesseract display watch | tesseract display status | tesseract display pin <workspace-id> | tesseract km config | tesseract km apply | tesseract km status | tesseract musica | tesseract slack | " + desktop.Usage + " | " + tool.Usage + " | " + peer.Usage
+const usage = "valid shape: tesseract open picker | tesseract open browser | tesseract open space | tesseract reload bindings | tesseract restore sessions | tesseract snapshot sessions | tesseract reboot | tesseract attach session <name> | tesseract quickshell list | tesseract quickshell select <name> | tesseract space list | tesseract space new | tesseract space focus <workspace-id> <address> | tesseract space move <workspace-id> <address> | tesseract space close <workspace-id> | tesseract display watch | tesseract display status | tesseract display pin <workspace-id> | tesseract km config | tesseract km apply | tesseract km status | tesseract musica | tesseract slack | " + desktop.Usage + " | " + tool.Usage + " | " + peer.Usage
 
 const helpText = `tesseract
 tmux session picker and restore utility
@@ -59,6 +60,11 @@ features:
   save the current tmux sessions now
   # snapshot sessions
   tesseract snapshot sessions
+
+  save the sessions, wait until nebula keep has copied every database it tracks, then reboot;
+  a failed save or a database still unkept stops it before the reboot
+  # reboot
+  tesseract reboot
 
   attach to a named session, or create it first if needed
   # attach session <session_name>
@@ -163,6 +169,16 @@ features:
   tesseract add pane abc
   tesseract enforce row abc
   tesseract list managed
+
+  where an agent start lands: the pane's session, its managed kind (work, root, or -), and
+  the pane's pid; stamp a pane of a managed session that has no peer; make a detached
+  managed work session named from a directory (next free name, never root) and run the
+  command in its pane, or become its tmux client with --attach. c3po claude, codex, and
+  grok use these, so a bare agent name always runs in a managed session
+  # resolve session <pane-id> | stamp pane <pane-id> | start session <dir> [--attach] [--env NAME=VALUE]... -- <command...>
+  tesseract resolve session %5
+  tesseract stamp pane %5
+  tesseract start session ~/OpenSource/c3po --attach -- c3po claude
 
   print the peer id at a managed session's position from the left, or stamped on a pane;
   each pane of a managed session is stamped with a c3po peer id when it is made
@@ -293,6 +309,8 @@ func runFeature(argv []string, api *tmux.API, out io.Writer, errOut io.Writer) (
 		return runDisplay(argv, out, errOut), true
 	case len(argv) == 2 && argv[0] == "restore" && argv[1] == "desktop":
 		return restoreDesktop(out, errOut), true
+	case len(argv) == 1 && argv[0] == "reboot":
+		return reboot.Run(reboot.Local(api), out, errOut), true
 	case argv[0] == "tool":
 		return tool.Run(argv[1:], out, errOut), true
 	case argv[0] == "slack":
