@@ -303,8 +303,9 @@ func paneOption(t *testing.T, api *tmux.API, paneID, name string) string {
 	return strings.TrimSpace(out)
 }
 
-// A notice is one line on the border of an idle pane, never typed into it.
-func TestNoticeIsOneLineOnTheBorder(t *testing.T) {
+// A notice is one line kept on an idle pane, never typed into it, and no
+// border bar shows it.
+func TestNoticeIsOneLineOnThePane(t *testing.T) {
 	api := privateServer(t)
 	newSession(t, api, "xyz")
 	cli(t, api, "manage", "session", "xyz")
@@ -319,8 +320,10 @@ func TestNoticeIsOneLineOnTheBorder(t *testing.T) {
 	if after := mustTmux(t, api, "capture-pane", "-p", "-t", r[0].ID); after != before {
 		t.Fatalf("the notice reached the pane's text: %q", after)
 	}
-	if got := mustTmux(t, api, "show-options", "-w", "-v", "-t", "=xyz:", "pane-border-format"); got != strings.TrimSpace(borderFormat) && got != borderFormat {
-		t.Fatalf("border format %q", got)
+	for _, option := range []string{"pane-border-status", "pane-border-format"} {
+		if out, _ := api.Command("show-options", "-w", "-qv", "-t", "=xyz:", option); strings.TrimSpace(out) != "" {
+			t.Fatalf("a managed window set %s to %q", option, out)
+		}
 	}
 	cli(t, api, "notice", "peer", "peer1", strings.Repeat("y", 400))
 	if got := paneOption(t, api, r[0].ID, noticeOption); len([]rune(got)) != noticeWidth {
@@ -401,6 +404,11 @@ func TestRootSessionIsPermanent(t *testing.T) {
 	m, ok, _ := lookup("root")
 	if !ok || m.Kind != "root" || !strings.Contains(fakeCalls(t, api), "harness peer open --root") {
 		t.Fatalf("root record %+v, calls %s", m, fakeCalls(t, api))
+	}
+	for _, option := range []string{"pane-border-status", "pane-border-format"} {
+		if out, _ := api.Command("show-options", "-w", "-qv", "-t", "=root:", option); strings.TrimSpace(out) != "" {
+			t.Fatalf("root set %s to %q", option, out)
+		}
 	}
 	if _, err := tmux.KillSessionSafely(api, "root"); err == nil {
 		t.Fatal("tesseract killed root")

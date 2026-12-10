@@ -25,9 +25,6 @@ var (
 	rootModeStyle   = map[string]string{"jfdi": "bg=#2e0b0b", "interventionist": "bg=#0b1a2e"}
 )
 
-// rootBorderFormat shows whether a root pane is free or which run it holds.
-const rootBorderFormat = " ROOT #{?@root_mode,#{@root_mode} run,free} #{@peer_notice} "
-
 // EnsureRoot makes the root session when it is missing and marks it
 // managed, kind root, with its look and the hook that keeps it.
 func EnsureRoot(api *tmux.API) error {
@@ -41,7 +38,7 @@ func EnsureRoot(api *tmux.API) error {
 	}
 	target := sessionTarget(RootSessionName)
 	for _, option := range [][2]string{{"window-style", rootWindowStyle}, {"pane-border-style", "fg=red"},
-		{"pane-active-border-style", "fg=brightred"}, {"pane-border-format", rootBorderFormat}} {
+		{"pane-active-border-style", "fg=brightred"}} {
 		if _, err := api.Command("set-option", "-w", "-t", target, option[0], option[1]); err != nil {
 			return err
 		}

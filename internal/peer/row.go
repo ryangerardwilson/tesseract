@@ -161,11 +161,6 @@ func markLive(api *tmux.API, m Managed) error {
 	if _, err := api.Command("set-option", "-t", target, managedIDOption, m.ID); err != nil {
 		return err
 	}
-	for _, option := range [][2]string{{"pane-border-status", "top"}, {"pane-border-format", borderFormat}} {
-		if _, err := api.Command("set-option", "-w", "-t", target, option[0], option[1]); err != nil {
-			return err
-		}
-	}
 	enforce := fmt.Sprintf("run-shell -b \"%s enforce row '#{session_name}' >/dev/null 2>&1\"", selfBinary(api))
 	for _, hook := range rowHooks {
 		if _, err := api.Command("set-hook", "-t", target, hook, enforce); err != nil {

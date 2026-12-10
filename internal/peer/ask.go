@@ -10,8 +10,8 @@ import (
 
 // An ask is the one line c3po puts into a peer's own conversation, so the
 // agent in that pane answers it. It is typed into the pane and submitted,
-// only when an agent runs there, only once that agent is idle, and the
-// border shows it too. c3po never passes a message body: the line names
+// only when an agent runs there, only once that agent is idle, and it is
+// kept as the notice too. c3po never passes a message body: the line names
 // the ask and the reply command, and the agent reads the body with c3po.
 const (
 	askPendingOption = "@peer_ask_pending"
@@ -58,8 +58,8 @@ func askWaits(api *tmux.API, paneID string) bool {
 	return api.PaneWorking(paneID) || strings.TrimSpace(out) == "1"
 }
 
-// typeAsk types line literally into the pane, submits it, and shows it on
-// the border without touching a notice still waiting there.
+// typeAsk types line literally into the pane, submits it, and keeps it as
+// the notice without touching a notice still waiting there.
 func typeAsk(api *tmux.API, paneID, line string) error {
 	if _, err := api.Command("send-keys", "-t", paneID, "-l", line); err != nil {
 		return err

@@ -11,8 +11,8 @@ import (
 	"github.com/ryangerardwilson/tesseract/internal/tmux"
 )
 
-// A notice is one line on a peer's pane border. It is never typed into the
-// pane, so the agent's conversation is untouched; the agent reads the
+// A notice is one line kept as a peer's pane option. It is never typed into
+// the pane, so the agent's conversation is untouched; the agent reads the
 // message with c3po when it chooses.
 const (
 	noticeOption  = "@peer_notice"
@@ -20,9 +20,6 @@ const (
 	// noticeWidth is the most runes a notice keeps.
 	noticeWidth = 160
 )
-
-// borderFormat shows a pending root request mark and the notice.
-const borderFormat = " #{?@peer_request,#{@peer_request} ,}#{@peer_notice} "
 
 // oneLine is s with control characters as spaces, trimmed, and cut to
 // noticeWidth runes.
@@ -40,7 +37,7 @@ func oneLine(s string) string {
 	return s
 }
 
-// Notice shows line on the peer's pane once its agent is idle. While the
+// Notice sets line as the peer's notice once its agent is idle. While the
 // agent is mid-turn the line waits in @peer_notice_pending and a detached
 // tesseract __deliver notice moves it when the agent settles. An empty
 // line clears the notice.

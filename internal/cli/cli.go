@@ -170,7 +170,7 @@ features:
   tesseract resolve peer abc 3
   tesseract resolve pane %5
 
-  print where a peer sits now, or show one line on its pane border once its agent is idle;
+  print where a peer sits now, or set its one-line notice once its agent is idle;
   c3po uses these for report and task notices
   # locate peer <peer-id> | notice peer <peer-id> <line>
   tesseract locate peer 3f2a9c0d1e4b5a6c
