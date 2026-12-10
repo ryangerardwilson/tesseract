@@ -504,7 +504,7 @@ tesseract revoke link 7
 tesseract list links
 ```
 
-`manage session` marks the session. Its name is letters, digits, `-`, and `_`, and it does not end in a digit. `root` is reserved. New panes are added at the right. A vertical split, a new window, break-pane, or join-pane is put back into that row. Each pane is stamped with a c3po peer id. `resolve peer` reads the live left-to-right order and prints that id. `list peers` prints every peer's address, what is running there, unread reports, and running tasks. A Session that started on an older c3po is marked `stale: restart`.
+`manage session` marks the session. Its name is letters, digits, `-`, and `_`, with no spaces, and it may end in a digit: `r2d2` is a name, and `r2d2 1` is its first pane. `root` is reserved. New panes are added at the right. A vertical split, a new window, break-pane, or join-pane is put back into that row. Each pane is stamped with a c3po peer id. `resolve peer` reads the live left-to-right order and prints that id. `list peers` prints every peer's address, what is running there, unread reports, and running tasks. A Session that started on an older c3po is marked `stale: restart`.
 
 `grant link` and `revoke link` call c3po. Tesseract stores no messages and no links. A notice is one line on the pane border, shown once the agent is idle, and it never includes the message body.
 

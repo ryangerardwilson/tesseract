@@ -131,12 +131,19 @@ func TestManageRecordsTheSessionAndKeepsItsID(t *testing.T) {
 
 func TestManagedNamesAreAddressable(t *testing.T) {
 	api := privateServer(t)
-	for _, name := range []string{"abc2", "root", "index", "a b", "x.y"} {
+	newSession(t, api, "r2d2")
+	if out, code := cli(t, api, "manage", "session", "r2d2"); code != 0 {
+		t.Fatalf("a trailing digit was refused: %s", out)
+	}
+	if got, code := cli(t, api, "resolve", "peer", "r2d2", "1"); code != 0 || strings.TrimSpace(got) != "peer1" {
+		t.Fatalf("r2d2 1 = %q %d, want peer1", got, code)
+	}
+	for _, name := range []string{"root", "index", "a b", "x.y", "r2d2 1"} {
 		if _, code := cli(t, api, "manage", "session", name); code == 0 {
 			t.Fatalf("%q was accepted", name)
 		}
 	}
-	if all, _ := list(); len(all) != 0 {
+	if all, _ := list(); len(all) != 1 || all[0].Name != "r2d2" {
 		t.Fatalf("a refused name was recorded: %+v", all)
 	}
 	newSession(t, api, "two")
@@ -406,13 +413,13 @@ func TestRootSessionIsPermanent(t *testing.T) {
 	if err := api.RenameSession("abc", "root"); err == nil {
 		t.Fatal("a session took root's name")
 	}
-	if err := api.RenameSession("abc", "abc9"); err == nil {
-		t.Fatal("a managed session took a name ending in a digit")
+	if err := api.RenameSession("abc", "a b"); err == nil {
+		t.Fatal("a managed session took a name with a space")
 	}
-	if err := api.RenameSession("abc", "def"); err != nil {
+	if err := api.RenameSession("abc", "def9"); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := Resolve(api, "def", 1); err != nil || got == "" {
+	if got, err := Resolve(api, "def9", 1); err != nil || got == "" {
 		t.Fatalf("a renamed managed session lost its record: %v", err)
 	}
 	mustTmux(t, api, "rename-session", "-t", "=root", "elsewhere")

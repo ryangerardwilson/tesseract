@@ -687,9 +687,9 @@ func (api *API) RenameSession(currentName, newName string) error {
 const RootSessionName = "root"
 
 // managedNameRE is a name that reads unambiguously before a position: only
-// letters, digits, '-' and '_', and no trailing digit, so "abc 3" never
-// reads as "abc3".
-var managedNameRE = regexp.MustCompile(`^[A-Za-z0-9_-]*[A-Za-z_-]$`)
+// letters, digits, '-' and '_', never a space, so "r2d2 1" is position 1 of
+// r2d2.
+var managedNameRE = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 
 // ValidManagedName says why name cannot be a managed work session, or nil.
 func ValidManagedName(name string) error {
@@ -699,7 +699,7 @@ func ValidManagedName(name string) error {
 	case name == IndexSessionName:
 		return fmt.Errorf("%s is reserved for the index session", name)
 	case !managedNameRE.MatchString(name):
-		return fmt.Errorf("a managed session name holds only letters, digits, '-' and '_', and does not end in a digit: %q", name)
+		return fmt.Errorf("a managed session name holds only letters, digits, '-' and '_': %q", name)
 	}
 	return nil
 }

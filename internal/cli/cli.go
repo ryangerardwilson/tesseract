@@ -156,7 +156,7 @@ features:
   tesseract tool unbind codex composer queue
 
   mark a session managed: one window, panes side by side, a name of letters, digits,
-  '-' and '_' that does not end in a digit; add a pane at the right; put the row back
+  '-' and '_' (r2d2 is fine; root is reserved); add a pane at the right; put the row back
   after a split, new window, break-pane, or join-pane; print the managed record
   # manage session <name> | add pane <session> [<dir>] | enforce row <session> | list managed
   tesseract manage session abc
