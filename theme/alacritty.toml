@@ -66,3 +66,8 @@ size = 7
 
 [window]
 opacity = 0.0
+
+[keyboard]
+bindings = [
+{ key = "C", mods = "Control|Shift", action = "ReceiveChar" }
+]
