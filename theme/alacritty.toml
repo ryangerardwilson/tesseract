@@ -1,5 +1,5 @@
 [colors]
-transparent_background_colors = true
+transparent_background_colors = false
 
 [colors.primary]
 background = "#000000"
@@ -65,4 +65,4 @@ white = "#ffffff"
 size = 7
 
 [window]
-opacity = 0.1
+opacity = 0.0
