@@ -315,8 +315,12 @@ install_from_binary() {
 
 install_from_source() {
   local source_path="$1"
-  migrate_legacy_state
   require_command go
+  # An install is a release of the checked-out commit: c3po version check
+  # refuses a dirty tree, a commit not on its upstream, and an unmoved version.
+  require_command c3po
+  c3po version check --root "$source_path" || die "c3po version check refused this install"
+  migrate_legacy_state
   mkdir -p "$INSTALL_DIR"
   # The binary's version is the internal/version constant, with no commit.
   (cd "$source_path" && GOWORK=off go build -o "${INSTALL_DIR}/${APP}" ./cmd/tesseract)
