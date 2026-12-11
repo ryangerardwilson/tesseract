@@ -1,5 +1,7 @@
 // Package desktop keeps the operator's desktop record: the look Omarchy
-// applies, the Hyprland overrides tesseract renders, and the shell plugins.
+// applies and the shell plugins. Hyprland binds and layer rules are not in
+// it: ~/.config/hypr/tesseract.lua is a whole file tesseract owns, so its
+// source is hypr/tesseract.lua in git, and install.sh installs it.
 // The record lives in its own sqlite database, tesseract-desktop, kept by
 // internal/appdb beside the session database. The record is the source of
 // truth. A value Omarchy's menu changes is drift that apply puts back.
@@ -8,6 +10,7 @@ package desktop
 import (
 	"fmt"
 	"io"
+	"os"
 	"sort"
 	"strings"
 
@@ -17,21 +20,10 @@ import (
 const databaseName = "tesseract-desktop"
 
 // desktop_setting holds one row per named value: theme, theme_source, font,
-// background, and keyd_config. theme_source is the git URL omarchy theme
-// install takes.
+// and background. theme_source is the git URL omarchy theme install takes.
 const settingModel = "model desktop_setting\n" +
 	"  name text primary key\n" +
 	"  value text not null\n"
-
-// hypr_override holds the binds and layer rules apply renders into
-// ~/.config/hypr/tesseract.lua. key is the chord or the layer namespace.
-const overrideModel = "model hypr_override\n" +
-	"  id integer primary key\n" +
-	"  kind text not null\n" +
-	"  key text not null\n" +
-	"  value text not null\n" +
-	"  check (kind in ('bind', 'layer'))\n" +
-	"  index hypr_override_key unique kind key\n"
 
 // shell_plugin holds each Omarchy shell plugin and where it comes from: a
 // git URL or a local path.
@@ -40,7 +32,15 @@ const pluginModel = "model shell_plugin\n" +
 	"  source text not null\n"
 
 func models() string {
-	return settingModel + "\n" + overrideModel + "\n" + pluginModel
+	return settingModel + "\n" + pluginModel
+}
+
+// movedToGit drops what the record held before those files moved into git:
+// the hypr_override table, now hypr/tesseract.lua, and the keyd_config
+// setting, now keyd/keyd.config. The same bytes are never kept in both.
+var movedToGit = []string{
+	"DROP TABLE IF EXISTS hypr_override",
+	"DELETE FROM desktop_setting WHERE name = 'keyd_config'",
 }
 
 // Setting names.
@@ -53,16 +53,8 @@ const (
 
 // Record is the whole desktop record.
 type Record struct {
-	Settings  map[string]string
-	Overrides []Override
-	Plugins   []Plugin
-}
-
-// Override is one hypr_override row.
-type Override struct {
-	Kind  string `json:"kind"`
-	Key   string `json:"key"`
-	Value string `json:"value"`
+	Settings map[string]string
+	Plugins  []Plugin
 }
 
 // Plugin is one shell_plugin row.
@@ -77,13 +69,39 @@ type Store struct {
 }
 
 // Open prepares the database. A missing local file is fetched from s3 first,
-// and an s3 error other than not found fails without creating a file.
+// and an s3 error other than not found fails without creating a file. A
+// record that still holds the moved rows loses them, and the file is
+// published again so the backup loses them too.
 func Open() (*Store, error) {
 	path := appdb.File(databaseName)
 	if err := appdb.Prepare(path, databaseName, models()); err != nil {
 		return nil, fmt.Errorf("open %s: %w", databaseName, err)
 	}
-	return &Store{path: path}, nil
+	store := &Store{path: path}
+	moved, err := store.holdsMoved()
+	if err != nil {
+		return nil, err
+	}
+	if moved {
+		if err := store.write(movedToGit, os.Stderr); err != nil {
+			return nil, err
+		}
+	}
+	return store, nil
+}
+
+// holdsMoved reports whether the hypr_override table or a keyd_config row is
+// still in the record.
+func (s *Store) holdsMoved() (bool, error) {
+	var rows []struct {
+		N int `json:"n"`
+	}
+	query := "SELECT (SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'hypr_override') + " +
+		"(SELECT COUNT(*) FROM desktop_setting WHERE name = 'keyd_config') AS n"
+	if err := appdb.QueryJSON(s.path, query, &rows); err != nil {
+		return false, err
+	}
+	return len(rows) > 0 && rows[0].N > 0, nil
 }
 
 // Load reads the whole record.
@@ -98,9 +116,6 @@ func (s *Store) Load() (Record, error) {
 	}
 	for _, row := range settings {
 		record.Settings[row.Name] = row.Value
-	}
-	if err := appdb.QueryJSON(s.path, "SELECT kind, key, value FROM hypr_override ORDER BY kind, id", &record.Overrides); err != nil {
-		return record, err
 	}
 	if err := appdb.QueryJSON(s.path, "SELECT id, source FROM shell_plugin ORDER BY id", &record.Plugins); err != nil {
 		return record, err
@@ -124,7 +139,7 @@ func (s *Store) publish(errOut io.Writer) {
 	var rows []struct {
 		N int `json:"n"`
 	}
-	query := "SELECT (SELECT COUNT(*) FROM desktop_setting) + (SELECT COUNT(*) FROM hypr_override) + (SELECT COUNT(*) FROM shell_plugin) AS n"
+	query := "SELECT (SELECT COUNT(*) FROM desktop_setting) + (SELECT COUNT(*) FROM shell_plugin) AS n"
 	if err := appdb.QueryJSON(s.path, query, &rows); err != nil {
 		fmt.Fprintln(errOut, err)
 		return
@@ -156,14 +171,7 @@ func listLines(record Record) []string {
 	}
 	sort.Strings(names)
 	for _, name := range names {
-		value := record.Settings[name]
-		if name == settingKeydConfig {
-			value = fmt.Sprintf("%d bytes", len(value))
-		}
-		lines = append(lines, "setting\t"+name+"\t"+value)
-	}
-	for _, row := range record.Overrides {
-		lines = append(lines, row.Kind+"\t"+row.Key+"\t"+row.Value)
+		lines = append(lines, "setting\t"+name+"\t"+record.Settings[name])
 	}
 	for _, row := range record.Plugins {
 		lines = append(lines, "plugin\t"+row.ID+"\t"+row.Source)

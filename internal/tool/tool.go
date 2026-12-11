@@ -1,5 +1,7 @@
 // Package tool keeps the agent tool record: the theme and key settings of
-// Grok, Claude, and Codex that tesseract owns in each tool's own files. The
+// Grok, Claude, and Codex that tesseract owns inside files each tool also
+// writes. A whole file tesseract owns, such as ~/.claude/keybindings.json,
+// lives in git instead and is not in the record. The
 // record lives in its own sqlite database, tesseract-tools, kept by
 // internal/appdb. It is not the desktop record and runs no Omarchy command.
 // Apply writes only the owned keys and leaves every other byte of a file as
@@ -22,8 +24,11 @@ const Usage = "tesseract tool list | tesseract tool snapshot [grok|claude|codex]
 	"tesseract tool vim list | tesseract tool vim snapshot | tesseract tool vim apply | " +
 	"tesseract tool set grok theme <name> | tesseract tool set grok vim on|off | tesseract tool set grok prompt-bg <value> | " +
 	"tesseract tool set claude theme <name> | tesseract tool set claude tui <name> | tesseract tool set codex theme <name> | " +
-	"tesseract tool bind claude <context> <chord> <action> | tesseract tool bind codex <scope> <action> <chord>[,<chord>...] | " +
-	"tesseract tool unbind claude <context> <chord> | tesseract tool unbind codex <scope> <action>"
+	"tesseract tool bind codex <scope> <action> <chord>[,<chord>...] | tesseract tool unbind codex <scope> <action>"
+
+// errClaudeKeysInGit answers bind and unbind for claude.
+const errClaudeKeysInGit = "claude keybindings live in claude/keybindings.json in the tesseract repo; " +
+	"edit it there, land it on origin/main, and install.sh installs it"
 
 // Run runs one tool command, argv after the word tool, and returns its exit
 // code.
@@ -112,19 +117,11 @@ func listLines(record Record) []string {
 	return lines
 }
 
-// bindingText is a claude action, null, or a codex comma-separated chord
-// list.
+// bindingText is a codex comma-separated chord list.
 func bindingText(row Binding) string {
-	if row.Tool == "codex" {
-		var chords []string
-		_ = json.Unmarshal([]byte(row.Value), &chords)
-		return printable(strings.Join(chords, ","))
-	}
-	var action *string
-	if err := json.Unmarshal([]byte(row.Value), &action); err != nil || action == nil {
-		return "null"
-	}
-	return printable(*action)
+	var chords []string
+	_ = json.Unmarshal([]byte(row.Value), &chords)
+	return printable(strings.Join(chords, ","))
 }
 
 // printable quotes a value that holds a tab, a newline, or another control
@@ -288,19 +285,12 @@ func bind(args []string, out io.Writer, errOut io.Writer) error {
 	}, out, errOut)
 }
 
-// bindingRow is the row a bind writes. A claude action of null unbinds the
-// chord's default; a codex chord list is comma-separated.
+// bindingRow is the row a bind writes. A codex chord list is
+// comma-separated. claude is refused: its keybindings file is in git.
 func bindingRow(args []string) (Binding, error) {
 	switch args[0] {
 	case "claude":
-		if args[1] == "" || args[2] == "" || args[3] == "" {
-			return Binding{}, fmt.Errorf("claude bind takes a context, a chord, and an action")
-		}
-		value := jsonString(args[3])
-		if args[3] == "null" {
-			value = "null"
-		}
-		return Binding{Tool: "claude", Scope: args[1], Key: args[2], Value: value}, nil
+		return Binding{}, fmt.Errorf("tool bind claude: %s", errClaudeKeysInGit)
 	case "codex":
 		if err := codexScope(args[1]); err != nil {
 			return Binding{}, err
@@ -332,6 +322,7 @@ func unbind(args []string, out io.Writer, errOut io.Writer) error {
 	name, scope, key := args[0], args[1], args[2]
 	switch name {
 	case "claude":
+		return fmt.Errorf("tool unbind claude: %s", errClaudeKeysInGit)
 	case "codex":
 		if err := codexScope(scope); err != nil {
 			return err

@@ -12,8 +12,9 @@ TMP_RELEASE_DIR=""
 
 usage() {
   cat <<'EOF'
-Push the current commit, create the next release tag, publish a Linux x64
-release artifact, then upgrade the local install from GitHub.
+Tag the commit origin/main points at, publish a Linux x64 release artifact,
+then upgrade the local install from GitHub. It refuses unless the tree is
+clean and HEAD is origin/main itself, so a task branch is never tagged.
 
 Usage:
   ./push_release_upgrade.sh
@@ -40,13 +41,20 @@ require_clean_tree() {
   [[ -z "$(git ls-files --others --exclude-standard)" ]] || die "Commit or remove untracked files before releasing"
 }
 
-current_branch() {
-  git symbolic-ref --quiet --short HEAD || true
+# require_head_is_main fetches main and refuses unless HEAD is exactly the
+# commit origin/main points at.
+require_head_is_main() {
+  git fetch --quiet "$REMOTE" main || die "Unable to fetch ${REMOTE} main"
+  local head main
+  head="$(git rev-parse HEAD)"
+  main="$(git rev-parse --verify --quiet "${REMOTE}/main^{commit}")" || die "No ${REMOTE}/main ref"
+  [[ "$head" == "$main" ]] || die "HEAD ${head} is not ${REMOTE}/main ${main}; release only from main as pushed"
 }
 
 remote_repo_slug() {
   local remote_url
-  remote_url="$(git remote get-url "$REMOTE")"
+  # The configured URL, before any insteadOf rewrite, names the GitHub repo.
+  remote_url="$(git config --get "remote.${REMOTE}.url")"
   remote_url="${remote_url%.git}"
   case "$remote_url" in
     git@github.com:*)
@@ -111,16 +119,10 @@ main() {
 
   REPO_SLUG="$(remote_repo_slug)"
   require_clean_tree
-
-  local branch
-  branch="$(current_branch)"
-  [[ -n "$branch" ]] || die "Release from a branch, not detached HEAD"
+  require_head_is_main
 
   info "Running tests..."
-  go test ./...
-
-  info "Pushing ${branch}..."
-  git push "$REMOTE" "HEAD:${branch}"
+  GOWORK=off go test ./...
 
   local version
   version="${1:-}"

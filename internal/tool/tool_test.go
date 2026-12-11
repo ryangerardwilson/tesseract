@@ -6,6 +6,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/ryangerardwilson/tesseract/internal/appdb"
 )
 
 func TestSnapshotReadsOnlyTheOwnedKeys(t *testing.T) {
@@ -13,7 +15,7 @@ func TestSnapshotReadsOnlyTheOwnedKeys(t *testing.T) {
 
 	out := env.mustRun("snapshot")
 
-	if want := "grok: 3 settings, 0 bindings\nclaude: 2 settings, 6 bindings\ncodex: 1 settings, 4 bindings\n"; out != want {
+	if want := "grok: 3 settings, 0 bindings\nclaude: 2 settings, 0 bindings\ncodex: 1 settings, 4 bindings\n"; out != want {
 		t.Fatalf("snapshot printed %q, want %q", out, want)
 	}
 	got := strings.Split(strings.TrimSpace(env.mustRun("list")), "\n")
@@ -23,12 +25,6 @@ func TestSnapshotReadsOnlyTheOwnedKeys(t *testing.T) {
 		"grok\tsetting\tvim_mode\ttrue",
 		"claude\tsetting\ttheme\tdark",
 		"claude\tsetting\ttui\tfullscreen",
-		"claude\tbind\tGlobal\tctrl+q\tapp:exit",
-		"claude\tbind\tGlobal\tctrl+o\tnull",
-		"claude\tbind\tGlobal\ttab\tapp:toggleTranscript",
-		"claude\tbind\tTranscript\tspace\ttranscript:exit",
-		"claude\tbind\tTranscript\tctrl+k\tscroll:lineUp",
-		"claude\tbind\tTranscript\t\"\\n\"\tscroll:lineDown",
 		"codex\tsetting\ttheme\tmono-dark",
 		"codex\tbind\tglobal\topen_transcript\ttab,ctrl-i",
 		"codex\tbind\tcomposer\tqueue\t",
@@ -56,7 +52,7 @@ func TestApplyAfterSnapshotKeepsEveryByte(t *testing.T) {
 	if want := "grok: up to date\nclaude: up to date\ncodex: up to date\n"; out != want {
 		t.Fatalf("apply printed %q, want %q", out, want)
 	}
-	for rel, want := range map[string]string{grokConfig: grokConfigFixture, claudeSettings: claudeSettingsFixture, claudeKeys: claudeKeysFixture, codexConfig: codexConfigFixture} {
+	for rel, want := range map[string]string{grokConfig: grokConfigFixture, claudeSettings: claudeSettingsFixture, claudeKeysPath: claudeKeysFixture, codexConfig: codexConfigFixture} {
 		if got := env.read(rel); got != want {
 			t.Errorf("%s changed:\n%s", rel, got)
 		}
@@ -158,7 +154,7 @@ func TestSetClaudeThemeKeepsTheOtherKeysAndTheirOrder(t *testing.T) {
 	if got, want := env.read(claudeSettings), replaceOnce(t, claudeSettingsFixture, `"theme": "dark"`, `"theme": "light"`); got != want {
 		t.Fatalf("settings.json:\n%s\nwant:\n%s", got, want)
 	}
-	if got := env.read(claudeKeys); got != claudeKeysFixture {
+	if got := env.read(claudeKeysPath); got != claudeKeysFixture {
 		t.Fatalf("keybindings.json changed:\n%s", got)
 	}
 }
@@ -176,44 +172,28 @@ func TestSetClaudeTUIAddsAMissingKeyAtTheEnd(t *testing.T) {
 	}
 }
 
-func TestBindClaudeAppendsTheChordAndKeepsTheOrder(t *testing.T) {
+func TestClaudeKeybindingsAreNotInTheRecord(t *testing.T) {
 	env := newEnv(t)
-
-	env.mustRun("bind", "claude", "Global", "ctrl+t", "app:toggleTodos")
-	env.mustRun("bind", "claude", "Global", "ctrl+q", "null")
-
-	want := replaceOnce(t, claudeKeysFixture, `"tab": "app:toggleTranscript"`, "\"tab\": \"app:toggleTranscript\",\n        \"ctrl+t\": \"app:toggleTodos\"")
-	want = replaceOnce(t, want, `"ctrl+q": "app:exit"`, `"ctrl+q": null`)
-	if got := env.read(claudeKeys); got != want {
-		t.Fatalf("keybindings.json:\n%s\nwant:\n%s", got, want)
-	}
-	if got := env.read(claudeSettings); got != claudeSettingsFixture {
-		t.Fatalf("settings.json changed:\n%s", got)
-	}
-}
-
-func TestBindClaudeCreatesAMissingKeybindingsFile(t *testing.T) {
-	env := newEnv(t)
-	if err := os.Remove(env.path(claudeKeys)); err != nil {
+	env.mustRun("snapshot", "claude")
+	if err := os.Remove(env.path(claudeKeysPath)); err != nil {
 		t.Fatal(err)
 	}
 
-	env.mustRun("bind", "claude", "Chat", "ctrl+s", "chat:submit")
-
-	want := "{\n" +
-		"  \"$schema\": \"https://www.schemastore.org/claude-code-keybindings.json\",\n" +
-		"  \"$docs\": \"https://code.claude.com/docs/en/keybindings\",\n" +
-		"  \"bindings\": [\n" +
-		"    {\n" +
-		"      \"context\": \"Chat\",\n" +
-		"      \"bindings\": {\n" +
-		"        \"ctrl+s\": \"chat:submit\"\n" +
-		"      }\n" +
-		"    }\n" +
-		"  ]\n" +
-		"}\n"
-	if got := env.read(claudeKeys); got != want {
-		t.Fatalf("keybindings.json:\n%s\nwant:\n%s", got, want)
+	for _, argv := range [][]string{
+		{"bind", "claude", "Global", "ctrl+t", "app:toggleTodos"},
+		{"unbind", "claude", "Global", "ctrl+q"},
+	} {
+		code, _, errOut := env.run(argv...)
+		if code == 0 || !strings.Contains(errOut, "claude/keybindings.json in the tesseract repo") {
+			t.Fatalf("%v: code = %d, stderr = %q", argv, code, errOut)
+		}
+	}
+	env.mustRun("apply", "claude")
+	if _, err := os.Stat(env.path(claudeKeysPath)); !os.IsNotExist(err) {
+		t.Fatalf("apply wrote keybindings.json: %v", err)
+	}
+	if got := env.mustRun("list"); strings.Contains(got, "claude\tbind") {
+		t.Fatalf("the record holds claude bindings:\n%s", got)
 	}
 }
 
@@ -390,5 +370,26 @@ func TestRejectedShapes(t *testing.T) {
 	}
 	if got := env.read(codexConfig); got != codexConfigFixture {
 		t.Fatalf("a rejected command wrote config.toml:\n%s", got)
+	}
+}
+
+func TestOpenDeletesClaudeBindingRowsLeftInTheRecord(t *testing.T) {
+	env := newEnv(t)
+	env.mustRun("snapshot", "codex")
+	path := appdb.File(databaseName)
+	if err := appdb.Exec(path, `INSERT INTO tool_binding (tool, scope, key, value) VALUES ('claude', 'Global', 'ctrl+q', '"app:exit"')`); err != nil {
+		t.Fatal(err)
+	}
+
+	env.mustRun("list")
+
+	var rows []struct {
+		N int `json:"n"`
+	}
+	if err := appdb.QueryJSON(path, "SELECT COUNT(*) AS n FROM tool_binding WHERE tool = 'claude'", &rows); err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 1 || rows[0].N != 0 {
+		t.Fatalf("claude binding rows remain: %v", rows)
 	}
 }

@@ -65,6 +65,10 @@ const claudeSettingsFixture = `{
 }
 `
 
+// claudeKeysPath is the keybindings file install.sh installs from git. No
+// tool command reads or writes it; the tests keep one in place to prove it.
+const claudeKeysPath = ".claude/keybindings.json"
+
 const claudeKeysFixture = `{
   "$schema": "https://www.schemastore.org/claude-code-keybindings.json",
   "$docs": "https://code.claude.com/docs/en/keybindings",
@@ -162,7 +166,7 @@ func newEnv(t *testing.T) *testEnv {
 	t.Setenv("SQLX_RUNTIME", "")
 	env.write(grokConfig, grokConfigFixture)
 	env.write(claudeSettings, claudeSettingsFixture)
-	env.write(claudeKeys, claudeKeysFixture)
+	env.write(claudeKeysPath, claudeKeysFixture)
 	env.write(codexConfig, codexConfigFixture)
 	return env
 }

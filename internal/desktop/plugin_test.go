@@ -56,7 +56,6 @@ func TestAPluginOmarchyCannotAddFailsApplyAfterTheOtherSteps(t *testing.T) {
 	env.write(env.hypr("hyprland.lua"), entryLua)
 	env.mustRun("register", "plugin", "acme.clock", filepath.Join(env.home, "plugins", "clock"))
 	env.mustRun("register", "plugin", "acme.weather", weatherURL)
-	env.mustRun("register", "bind", "SUPER + E", "nautilus")
 
 	code, _, errOut := env.run("apply", "desktop")
 
@@ -66,7 +65,7 @@ func TestAPluginOmarchyCannotAddFailsApplyAfterTheOtherSteps(t *testing.T) {
 	if !strings.Contains(errOut, "plugin acme.weather: omarchy plugin add "+weatherURL+" added no plugin") {
 		t.Fatalf("an add that brought no plugin was not reported: %q", errOut)
 	}
-	if got := env.read(env.hypr("tesseract.lua")); !strings.Contains(got, "SUPER + E") {
+	if got := env.read(env.hypr("hyprland.lua")); !strings.Contains(got, guardLine) {
 		t.Fatalf("a plugin failure stopped the Hyprland step: %q", got)
 	}
 }

@@ -14,23 +14,16 @@ import (
 )
 
 const (
-	appName       = "km"
-	legacyAppName = "keyd_manager"
-	systemConfig  = "/etc/keyd/sticky_keys.conf"
-	keydSocket    = "/var/run/keyd.socket"
-	defaultConfig = `[ids]
-*
-
-[main]
-control = oneshot(control)
-shift = oneshot(shift)
-alt = oneshot(alt)
-meta = oneshot(meta)
-`
+	systemConfig = "/etc/keyd/sticky_keys.conf"
+	keydSocket   = "/var/run/keyd.socket"
+	// SourcePath is the keyd config inside a tesseract checkout. It is a
+	// whole file tesseract owns, so git holds it and no record does.
+	SourcePath = "keyd/keyd.config"
 )
 
 const HelpText = `km
-edit, install, and inspect the managed keyd sticky-keys config
+edit, install, and inspect the keyd sticky-keys config; its source is
+keyd/keyd.config in a tesseract checkout
 
 global actions:
   km help
@@ -44,15 +37,16 @@ global actions:
     upgrade tesseract
 
 features:
-  open the managed keyd config in your editor
-  # km config
+  open keyd/keyd.config of the checkout (default: the working directory's) in your editor
+  # km config [<checkout>]
   km config
-  tesseract km config
+  tesseract km config ~/OpenSource/tesseract
 
-  install the managed config into /etc/keyd and reload the service
-  # km apply
+  install keyd/keyd.config into /etc/keyd and reload the service; refused unless the
+  checkout's HEAD is an ancestor of origin/main and keyd/keyd.config is committed
+  # km apply [<checkout>]
   km apply
-  tesseract km apply
+  tesseract km apply ~/OpenSource/tesseract
 
   inspect the current keyd service status
   # km status
@@ -129,7 +123,10 @@ func (shellExecutor) RunAttached(args []string, out io.Writer, errOut io.Writer,
 	return 0
 }
 
+// Runner runs one km command. Source is keyd/keyd.config of the checkout the
+// caller resolved; config and apply refuse to run without it.
 type Runner struct {
+	Source       string
 	Out          io.Writer
 	Err          io.Writer
 	In           io.Reader
@@ -173,7 +170,7 @@ func (r Runner) Run(args []string) int {
 }
 
 func (r Runner) editConfig() int {
-	target, err := r.ensureConfigFile()
+	target, err := r.source()
 	if err != nil {
 		_, _ = fmt.Fprintln(r.Err, err)
 		return 1
@@ -181,8 +178,10 @@ func (r Runner) editConfig() int {
 	return r.Exe.RunAttached([]string{r.resolveEditor(), target}, r.Out, r.Err, r.Env)
 }
 
+// applyConfig installs Source, already gated by the caller, as the system
+// keyd config.
 func (r Runner) applyConfig() int {
-	source, err := r.ensureConfigFile()
+	source, err := r.source()
 	if err != nil {
 		_, _ = fmt.Fprintln(r.Err, err)
 		return 1
@@ -266,55 +265,15 @@ func (r Runner) waitForSocket() {
 	}
 }
 
-func (r Runner) ensureConfigFile() (string, error) {
-	target := r.configPath()
-	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
-		return "", err
+// source is Source when it names a file.
+func (r Runner) source() (string, error) {
+	if r.Source == "" {
+		return "", fmt.Errorf("km needs %s from a tesseract checkout", SourcePath)
 	}
-	if fileExists(target) {
-		return target, nil
+	if !fileExists(r.Source) {
+		return "", fmt.Errorf("%s does not exist", r.Source)
 	}
-
-	legacy := r.legacyConfigPath()
-	if fileExists(legacy) {
-		content, err := os.ReadFile(legacy)
-		if err != nil {
-			return "", err
-		}
-		return target, os.WriteFile(target, content, 0o644)
-	}
-	return target, os.WriteFile(target, []byte(defaultConfig), 0o644)
-}
-
-// ConfigPath is the managed config km config edits and km apply installs.
-func (r Runner) ConfigPath() string {
-	return r.configPath()
-}
-
-func (r Runner) configPath() string {
-	return filepath.Join(r.configBase(), appName, "keyd.config")
-}
-
-func (r Runner) legacyConfigPath() string {
-	return filepath.Join(r.configBase(), legacyAppName, "keyd.config")
-}
-
-func (r Runner) configBase() string {
-	if value := r.env("XDG_CONFIG_HOME"); value != "" {
-		return value
-	}
-	return filepath.Join(r.homeDir(), ".config")
-}
-
-func (r Runner) homeDir() string {
-	if value := r.env("HOME"); value != "" {
-		return value
-	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return ""
-	}
-	return home
+	return r.Source, nil
 }
 
 func (r Runner) resolveEditor() string {

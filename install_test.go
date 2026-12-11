@@ -15,14 +15,40 @@ func writeExecutable(t *testing.T, path string, body string) {
 	}
 }
 
+// fakeCommit is the commit the fake binaries embed.
+const fakeCommit = "1111111111111111111111111111111111111111"
+
+// fakeGit stands in for git, so the installer's checks of this checkout do
+// not depend on its real state. FAKE_GIT_STATUS is what status prints, and
+// merge-base refuses the commit FAKE_GIT_OFF_MAIN names.
+const fakeGit = `#!/usr/bin/env bash
+[[ "${1:-}" == -C ]] && shift 2
+case "${1:-}" in
+  status) printf '%s' "${FAKE_GIT_STATUS:-}" ;;
+  merge-base) [[ " $* " == *" ${FAKE_GIT_OFF_MAIN:-none} "* ]] && exit 1 ;;
+esac
+exit 0
+`
+
 func runInstaller(t *testing.T, homeDir string, pathPrefix string, args ...string) string {
+	t.Helper()
+	out, err := tryInstaller(t, homeDir, pathPrefix, args...)
+	if err != nil {
+		t.Fatalf("installer failed: %v\n%s", err, out)
+	}
+	return out
+}
+
+func tryInstaller(t *testing.T, homeDir string, pathPrefix string, args ...string) (string, error) {
 	t.Helper()
 	installer, err := filepath.Abs("install.sh")
 	if err != nil {
 		t.Fatal(err)
 	}
+	gitDir := t.TempDir()
+	writeExecutable(t, filepath.Join(gitDir, "git"), fakeGit)
 	cmd := exec.Command("/usr/bin/bash", append([]string{installer}, args...)...)
-	env := make([]string, 0, len(os.Environ())+3)
+	env := make([]string, 0, len(os.Environ())+4)
 	for _, entry := range os.Environ() {
 		if strings.HasPrefix(entry, "BASH_ENV=") || strings.HasPrefix(entry, "HOME=") || strings.HasPrefix(entry, "PATH=") || strings.HasPrefix(entry, "TESSERACT_INSTALL_ACTIVATE_THEME=") || strings.HasPrefix(entry, "TESSERACT_INSTALL_LOGIN_THEME=") {
 			continue
@@ -32,20 +58,20 @@ func runInstaller(t *testing.T, homeDir string, pathPrefix string, args ...strin
 	env = append(env, "HOME="+homeDir)
 	env = append(env, "TESSERACT_INSTALL_ACTIVATE_THEME=0")
 	env = append(env, "TESSERACT_INSTALL_LOGIN_THEME=0")
+	if os.Getenv("TESSERACT_FAKE_COMMIT") == "" {
+		env = append(env, "TESSERACT_FAKE_COMMIT="+fakeCommit)
+	}
 	if os.Getenv("TM_INSTALL_ACTIVATE_SYSTEMD") == "" {
 		env = append(env, "TM_INSTALL_ACTIVATE_SYSTEMD=0")
 	}
 	if pathPrefix != "" {
-		env = append(env, "PATH="+pathPrefix+":/usr/bin:/bin")
+		env = append(env, "PATH="+pathPrefix+":"+gitDir+":/usr/bin:/bin")
 	} else {
-		env = append(env, "PATH=/usr/bin:/bin")
+		env = append(env, "PATH="+gitDir+":/usr/bin:/bin")
 	}
 	cmd.Env = env
 	out, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("installer failed: %v\n%s", err, out)
-	}
-	return string(out)
+	return string(out), err
 }
 
 func TestInstallerVersionPrintsLatestRelease(t *testing.T) {
@@ -79,6 +105,9 @@ set -euo pipefail
 case "${1:-}" in
   version)
     printf '0.0.0\n'
+    ;;
+  __commit)
+    printf '%s\n' "$TESSERACT_FAKE_COMMIT"
     ;;
   __install-assets)
     mkdir -p "$2/quickshell/session-picker"
@@ -180,6 +209,9 @@ case "${1:-}" in
   version)
     printf '0.0.0\n'
     ;;
+  __commit)
+    printf '%s\n' "$TESSERACT_FAKE_COMMIT"
+    ;;
   __install-assets)
     mkdir -p "$2/quickshell/session-picker" "$2/tmux/tmux.conf.d" "$2/tmux/scripts"
     printf 'picker\n' > "$2/quickshell/session-picker/shell.qml"
@@ -249,6 +281,9 @@ set -euo pipefail
 case "${1:-}" in
   version)
     printf '0.0.0\n'
+    ;;
+  __commit)
+    printf '%s\n' "$TESSERACT_FAKE_COMMIT"
     ;;
   __install-assets)
     mkdir -p "$2/tmux/tmux.conf.d" "$2/tmux/scripts" "$2/quickshell/session-picker"
@@ -363,7 +398,7 @@ func TestInstallerMapsSlackRefreshToSystemd(t *testing.T) {
 			t.Fatal(err)
 		}
 		sourceBinary := filepath.Join(homeDir, "source-tesseract")
-		writeExecutable(t, sourceBinary, "#!/usr/bin/env bash\nset -euo pipefail\ncase \"${1:-}\" in\n  version) printf '0.0.0\\n' ;;\n  __install-assets) mkdir -p \"$2/tmux/tmux.conf.d\" \"$2/tmux/scripts\" \"$2/quickshell/session-picker\"; printf 'source-file ~/.config/tmux/tmux.conf.d/*.conf\\n' > \"$2/tmux/tmux.conf\" ;;\n  __render-tmux-config) mkdir -p \"$(dirname \"$2\")\"; : > \"$2\" ;;\n  *) exit 0 ;;\nesac\n")
+		writeExecutable(t, sourceBinary, "#!/usr/bin/env bash\nset -euo pipefail\ncase \"${1:-}\" in\n  version) printf '0.0.0\\n' ;;\n  __commit) printf '%s\\n' \"$TESSERACT_FAKE_COMMIT\" ;;\n  __install-assets) mkdir -p \"$2/tmux/tmux.conf.d\" \"$2/tmux/scripts\" \"$2/quickshell/session-picker\"; printf 'source-file ~/.config/tmux/tmux.conf.d/*.conf\\n' > \"$2/tmux/tmux.conf\" ;;\n  __render-tmux-config) mkdir -p \"$(dirname \"$2\")\"; : > \"$2\" ;;\n  *) exit 0 ;;\nesac\n")
 		_ = runInstaller(t, homeDir, "", "from", sourceBinary)
 		timer, err := os.ReadFile(filepath.Join(homeDir, ".config", "systemd", "user", "tesseract-slack.timer"))
 		if err != nil {
@@ -371,6 +406,115 @@ func TestInstallerMapsSlackRefreshToSystemd(t *testing.T) {
 		}
 		if !strings.Contains(string(timer), "OnUnitActiveSec="+tc.want+"\n") {
 			t.Fatalf("refresh %s timer:\n%s", tc.raw, timer)
+		}
+	}
+}
+
+// minimalBinary is a fake tesseract that installs nothing but what the
+// installer needs to finish.
+const minimalBinary = "#!/usr/bin/env bash\nset -euo pipefail\ncase \"${1:-}\" in\n  version) printf '0.0.0\\n' ;;\n  __commit) printf '%s\\n' \"$TESSERACT_FAKE_COMMIT\" ;;\n  __install-assets) mkdir -p \"$2/tmux/tmux.conf.d\" \"$2/tmux/scripts\" \"$2/quickshell/session-picker\"; printf 'source-file ~/.config/tmux/tmux.conf.d/*.conf\\n' > \"$2/tmux/tmux.conf\" ;;\n  __render-tmux-config) mkdir -p \"$(dirname \"$2\")\"; : > \"$2\" ;;\n  *) exit 0 ;;\nesac\n"
+
+func installerHome(t *testing.T) (homeDir, sourceBinary string) {
+	t.Helper()
+	homeDir = filepath.Join(t.TempDir(), "home")
+	if err := os.MkdirAll(homeDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	sourceBinary = filepath.Join(homeDir, "source-tesseract")
+	writeExecutable(t, sourceBinary, minimalBinary)
+	return homeDir, sourceBinary
+}
+
+func TestInstallerFromBinaryRefusesABinaryWithoutACommit(t *testing.T) {
+	homeDir, sourceBinary := installerHome(t)
+	t.Setenv("TESSERACT_FAKE_COMMIT", "none")
+
+	out, err := tryInstaller(t, homeDir, "", "from", sourceBinary)
+
+	if err == nil || !strings.Contains(out, "embeds no commit") {
+		t.Fatalf("err = %v\n%s", err, out)
+	}
+	if _, err := os.Stat(filepath.Join(homeDir, ".tesseract", "bin", "tesseract")); !os.IsNotExist(err) {
+		t.Fatalf("a binary with no commit was installed: %v", err)
+	}
+}
+
+func TestInstallerFromBinaryRefusesACommitNotOnMain(t *testing.T) {
+	homeDir, sourceBinary := installerHome(t)
+	t.Setenv("FAKE_GIT_OFF_MAIN", fakeCommit)
+
+	out, err := tryInstaller(t, homeDir, "", "from", sourceBinary)
+
+	if err == nil || !strings.Contains(out, fakeCommit+" is not on origin/main") {
+		t.Fatalf("err = %v\n%s", err, out)
+	}
+	if _, err := os.Stat(filepath.Join(homeDir, ".tesseract", "bin", "tesseract")); !os.IsNotExist(err) {
+		t.Fatalf("a binary off main was installed: %v", err)
+	}
+}
+
+func TestInstallerRefusesUncommittedOwnedFiles(t *testing.T) {
+	homeDir, sourceBinary := installerHome(t)
+	t.Setenv("FAKE_GIT_STATUS", " M hypr/tesseract.lua\n")
+
+	out, err := tryInstaller(t, homeDir, "", "from", sourceBinary)
+
+	if err == nil || !strings.Contains(out, "land them on origin/main") {
+		t.Fatalf("err = %v\n%s", err, out)
+	}
+	if _, err := os.Stat(filepath.Join(homeDir, ".config", "hypr", "tesseract.lua")); !os.IsNotExist(err) {
+		t.Fatalf("an uncommitted tesseract.lua was installed: %v", err)
+	}
+}
+
+func TestInstallerInstallsTheOwnedFilesWithHomeExpanded(t *testing.T) {
+	homeDir, sourceBinary := installerHome(t)
+
+	_ = runInstaller(t, homeDir, "", "from", sourceBinary)
+
+	source, err := os.ReadFile(filepath.Join("hypr", "tesseract.lua"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(source), "@HOME@") || strings.Contains(string(source), "/home/") {
+		t.Fatalf("hypr/tesseract.lua must name the home as @HOME@:\n%s", source)
+	}
+	lua, err := os.ReadFile(filepath.Join(homeDir, ".config", "hypr", "tesseract.lua"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := strings.ReplaceAll(string(source), "@HOME@", homeDir); string(lua) != want {
+		t.Fatalf("tesseract.lua =\n%s\nwant\n%s", lua, want)
+	}
+	for rel, dest := range map[string]string{
+		"hypr/launch-chromium-devtools.sh": filepath.Join(homeDir, ".config", "hypr", "launch-chromium-devtools.sh"),
+		"claude/keybindings.json":          filepath.Join(homeDir, ".claude", "keybindings.json"),
+	} {
+		want, err := os.ReadFile(rel)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := os.ReadFile(dest)
+		if err != nil || string(got) != string(want) {
+			t.Fatalf("%s = %q %v", dest, got, err)
+		}
+	}
+	info, err := os.Stat(filepath.Join(homeDir, ".config", "hypr", "launch-chromium-devtools.sh"))
+	if err != nil || info.Mode().Perm() != 0o755 {
+		t.Fatalf("launcher mode = %v %v", info, err)
+	}
+}
+
+func TestOwnedFilesHoldNoHomePathOrSecret(t *testing.T) {
+	for _, rel := range []string{"hypr/tesseract.lua", "hypr/launch-chromium-devtools.sh", "claude/keybindings.json", "keyd/keyd.config"} {
+		data, err := os.ReadFile(rel)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, bad := range []string{"/home/", "PRIVATE KEY", "token", "secret", "password"} {
+			if strings.Contains(strings.ToLower(string(data)), strings.ToLower(bad)) {
+				t.Errorf("%s holds %q", rel, bad)
+			}
 		}
 	}
 }

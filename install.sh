@@ -30,7 +30,8 @@ Usage:
   install.sh version                 Print the latest release version
   install.sh version <ver>           Install a specific release version
   install.sh upgrade                 Upgrade when a newer release exists
-  install.sh from <path>             Install from a local binary or source checkout
+  install.sh from <path>             Install from a source checkout, or a local binary
+                                     whose embedded commit is on origin/main
   install.sh tmux key <key>          Bind the picker shortcut in tmux
 
 EOF
@@ -223,9 +224,77 @@ activate_systemd_user_units() {
   systemctl --user restart tesseract-display.service >/dev/null 2>&1 || true
 }
 
+# installer_root is the directory this script runs from. In a checkout it
+# holds theme/ and the whole files tesseract owns under hypr/ and claude/.
+installer_root() {
+  cd "$(dirname "${BASH_SOURCE[0]}")" && pwd
+}
+
+# require_on_main refuses a commit that origin/main of the checkout at root
+# does not contain.
+require_on_main() {
+  local root="$1" commit="$2"
+  git -C "$root" rev-parse --verify --quiet "origin/main^{commit}" >/dev/null \
+    || die "$root has no origin/main ref; refusing to install"
+  git -C "$root" merge-base --is-ancestor "$commit" origin/main \
+    || die "$commit is not on origin/main; land it on main before installing"
+}
+
+# require_binary_on_main refuses a local binary unless the commit it was
+# built from, which tesseract __commit prints, is on origin/main. A binary
+# with no embedded commit, or one built from a modified tree, is refused.
+require_binary_on_main() {
+  local binary_path="$1" root commit
+  root="$(installer_root)"
+  require_command git
+  git -C "$root" rev-parse --is-inside-work-tree >/dev/null 2>&1 \
+    || die "install.sh from <file> runs from a tesseract checkout, to check the binary against origin/main"
+  commit="$("$binary_path" __commit 2>/dev/null | head -n 1 || true)"
+  [[ "$commit" =~ ^[0-9a-f]{40}$ ]] || die "Refusing $binary_path: it embeds no commit"
+  git -C "$root" cat-file -e "${commit}^{commit}" 2>/dev/null \
+    || die "Refusing $binary_path: commit $commit is not in $root"
+  require_on_main "$root" "$commit"
+}
+
+# OWNED_FILES are whole files tesseract owns and no other program writes.
+# Git holds them, and they are installed only from a clean commit on
+# origin/main.
+OWNED_FILES=(hypr/tesseract.lua hypr/launch-chromium-devtools.sh claude/keybindings.json)
+
+# check_owned_files refuses an install whose checkout holds the owned files
+# but is dirty there or not on origin/main. A root without them, such as a
+# release install, has nothing to check.
+check_owned_files() {
+  local root
+  root="$(installer_root)"
+  [[ -f "$root/${OWNED_FILES[0]}" ]] || return 0
+  require_command git
+  git -C "$root" rev-parse --is-inside-work-tree >/dev/null 2>&1 \
+    || die "$root holds ${OWNED_FILES[*]} but is not a git checkout; refusing to install them"
+  [[ -z "$(git -C "$root" status --porcelain --untracked-files=all -- "${OWNED_FILES[@]}")" ]] \
+    || die "Commit ${OWNED_FILES[*]} and land them on origin/main before installing"
+  require_on_main "$root" HEAD
+}
+
+# install_owned_files writes the owned files. @HOME@ in tesseract.lua
+# becomes this user's home, so git holds no home path.
+install_owned_files() {
+  local root body tmp
+  root="$(installer_root)"
+  [[ -f "$root/${OWNED_FILES[0]}" ]] || return 0
+  mkdir -p "$HOME/.config/hypr" "$HOME/.claude"
+  body="$(cat "$root/hypr/tesseract.lua")"
+  tmp="$(mktemp "$HOME/.config/hypr/.tesseract.lua.XXXXXX")"
+  printf '%s\n' "${body//@HOME@/"$HOME"}" > "$tmp"
+  chmod 644 "$tmp"
+  mv -f "$tmp" "$HOME/.config/hypr/tesseract.lua"
+  install -m 0755 "$root/hypr/launch-chromium-devtools.sh" "$HOME/.config/hypr/launch-chromium-devtools.sh"
+  install -m 0644 "$root/claude/keybindings.json" "$HOME/.claude/keybindings.json"
+}
+
 install_omarchy_theme() {
   local root dest hook_dir
-  root="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+  root="$(installer_root)"
   [[ -f "$root/theme/colors.toml" && -f "$root/theme/alacritty.toml" ]] || return 0
   dest="$HOME/.config/omarchy/themes/tesseract"
   hook_dir="$HOME/.config/omarchy/hooks/theme-set.d"
@@ -290,6 +359,7 @@ finalize_install() {
   install_assets
   install_slack_desk
   install_omarchy_theme
+  install_owned_files
   write_public_launcher
   write_tmux_primary_conf
   remove_legacy_tmux_files
@@ -419,12 +489,15 @@ if $show_latest; then
   exit 0
 fi
 
+check_owned_files
+
 if [[ -n "$from_path" ]]; then
   [[ "$upgrade" == false && -z "$requested_version" ]] || die "from cannot be combined with upgrade or version <ver>"
   [[ -e "$from_path" ]] || die "from path does not exist: $from_path"
   if [[ -d "$from_path" ]]; then
     install_from_source "$from_path"
   elif [[ -f "$from_path" ]]; then
+    require_binary_on_main "$from_path"
     install_from_binary "$from_path"
   else
     die "unsupported from path: $from_path"

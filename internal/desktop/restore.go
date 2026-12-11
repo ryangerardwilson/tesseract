@@ -7,26 +7,20 @@ import (
 	"strings"
 )
 
-// settingKeydConfig is the text of ~/.config/km/keyd.config at the last
-// successful km apply. internal/cli records it, since keyd stays free of
-// module imports.
-const settingKeydConfig = "keyd_config"
-
 // errStop marks a restore step after which nothing else may run.
 var errStop = errors.New("restore stopped")
 
-// Restored is what restore desktop leaves for the keyd step internal/cli
-// runs last.
+// Restored is what restore desktop leaves for the km apply step internal/cli
+// runs last. The keyd config is not in the record; km apply installs
+// keyd/keyd.config from a tesseract checkout.
 type Restored struct {
-	// KeydConfig is the recorded keyd config, or empty when none is recorded.
-	KeydConfig string
 	// Failed joins the steps that failed while the restore went on.
 	Failed error
 }
 
 // restoreSteps rebuild a new machine from the record, in order: theme
-// install then set, font, background, plugins, Hyprland, then the hooks that
-// keep it there.
+// install then set, font, background, plugins, the Hyprland guard line, then
+// the hooks that keep it there.
 var restoreSteps = []step{
 	{name: "theme", run: restoreTheme},
 	{name: "font", run: restoreFont},
@@ -65,7 +59,7 @@ func Restore(out io.Writer, errOut io.Writer) (Restored, error) {
 			failed = append(failed, s.name)
 		}
 	}
-	restored := Restored{KeydConfig: record.Settings[settingKeydConfig]}
+	restored := Restored{}
 	if len(failed) > 0 {
 		restored.Failed = fmt.Errorf("the desktop does not match the record: %s failed", strings.Join(failed, ", "))
 		return restored, nil
@@ -99,13 +93,4 @@ func restoreFont(record Record, errOut io.Writer) error {
 		}
 	}
 	return fmt.Errorf("%w: the recorded font %q is not installed; install it, then run tesseract restore desktop again", errStop, font)
-}
-
-// RecordKeydConfig stores the keyd config text after a successful km apply.
-func RecordKeydConfig(text string, errOut io.Writer) error {
-	store, err := Open()
-	if err != nil {
-		return err
-	}
-	return store.write([]string{setSettingSQL(settingKeydConfig, text)}, errOut)
 }

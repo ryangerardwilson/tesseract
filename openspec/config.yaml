@@ -12,7 +12,11 @@ context: |
   tesseract-tools, at $XDG_RUNTIME_DIR/tesseract-tools/tesseract-tools.sqlite and
   s3://backups/tesseract-tools.sqlite. internal/appdb keeps all three files.
   The managed tmux layer is installed under ~/.config/tmux/.
-  The editable sticky-keys file is ~/.config/km/keyd.config.
+  A whole file tesseract owns, which no other program writes, lives in git and is
+  installed only from a clean commit that is an ancestor of origin/main:
+  hypr/tesseract.lua, hypr/launch-chromium-devtools.sh, claude/keybindings.json,
+  and keyd/keyd.config, which km apply installs. Sqlite keeps only single keys
+  inside files another program also writes, never the same bytes as git.
 
 rules:
   proposal:

@@ -65,7 +65,6 @@ const (
 	grokConfig     = ".grok/config.toml"
 	grokPager      = ".grok/pager.toml"
 	claudeSettings = ".claude/settings.json"
-	claudeKeys     = ".claude/keybindings.json"
 	codexConfig    = ".codex/config.toml"
 )
 
@@ -84,6 +83,10 @@ var codexConfigKeys = []tomlOwned{{row: "theme", table: "", key: "theme"}}
 // codexScopes are the keymap tables tesseract owns, [tui.keymap.<scope>].
 var codexScopes = []string{"global", "composer", "pager"}
 
+// claudeOwned are the keys tesseract owns inside settings.json, a file
+// Claude also writes. ~/.claude/keybindings.json is a whole file tesseract
+// owns, so its source is claude/keybindings.json in git and install.sh
+// installs it; no tool command reads or writes it.
 var claudeOwned = []string{"theme", "tui"}
 
 func nonEmpty(value string) (string, error) {
@@ -354,52 +357,8 @@ func snapshotClaude(home string) (state, error) {
 		}
 		st.settings[key] = value
 	}
-	st.bindings, err = claudeKeymap(filepath.Join(home, claudeKeys))
-	return st, err
+	return st, nil
 }
-
-// claudeKeymap reads keybindings.json: each context and its chords in file
-// order.
-func claudeKeymap(path string) ([]Binding, error) {
-	data, err := readFile(path, false)
-	if err != nil || data == nil {
-		return nil, err
-	}
-	obj, err := parseJSONObject(data)
-	if err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
-	}
-	raw, err := obj.value("bindings")
-	if err != nil || raw == nil {
-		return nil, err
-	}
-	var blocks []struct {
-		Context  string          `json:"context"`
-		Bindings json.RawMessage `json:"bindings"`
-	}
-	if err := json.Unmarshal(raw, &blocks); err != nil {
-		return nil, fmt.Errorf("%s: bindings is not a list of contexts", path)
-	}
-	var rows []Binding
-	for _, block := range blocks {
-		if block.Context == "" {
-			return nil, fmt.Errorf("%s: a bindings block has no context", path)
-		}
-		pairs, err := orderedStrings(block.Bindings)
-		if err != nil {
-			return nil, fmt.Errorf("%s %s: %w", path, block.Context, err)
-		}
-		for _, pair := range pairs {
-			rows = append(rows, Binding{Tool: "claude", Scope: block.Context, Key: pair[0], Value: pair[1]})
-		}
-	}
-	return rows, nil
-}
-
-const claudeKeysSkeleton = "{\n" +
-	"  \"$schema\": \"https://www.schemastore.org/claude-code-keybindings.json\",\n" +
-	"  \"$docs\": \"https://code.claude.com/docs/en/keybindings\"\n" +
-	"}\n"
 
 func planClaude(home string, st state) ([]fileWrite, error) {
 	path := filepath.Join(home, claudeSettings)
@@ -420,61 +379,5 @@ func planClaude(home string, st state) ([]fileWrite, error) {
 			return nil, fmt.Errorf("%s: %w", path, err)
 		}
 	}
-	writes := changed(nil, "claude", path, old, obj.data)
-	keys := filepath.Join(home, claudeKeys)
-	old, err = readFile(keys, false)
-	if err != nil || (old == nil && len(st.bindings) == 0) {
-		return writes, err
-	}
-	base := old
-	if base == nil {
-		base = []byte(claudeKeysSkeleton)
-	}
-	obj, err = parseJSONObject(base)
-	if err == nil {
-		err = obj.set("bindings", func(indent string) string { return claudeBindings(st.bindings, indent) })
-	}
-	if err != nil {
-		return nil, fmt.Errorf("%s: %w", keys, err)
-	}
-	return changed(writes, "claude", keys, old, obj.data), nil
-}
-
-// claudeBindings renders the keymap rows as the bindings list, one block per
-// context in the order the contexts first appear.
-func claudeBindings(rows []Binding, indent string) string {
-	if len(rows) == 0 {
-		return "[]"
-	}
-	var contexts []string
-	chords := map[string][]Binding{}
-	for _, row := range rows {
-		if _, ok := chords[row.Scope]; !ok {
-			contexts = append(contexts, row.Scope)
-		}
-		chords[row.Scope] = append(chords[row.Scope], row)
-	}
-	unit := "  "
-	var b strings.Builder
-	b.WriteString("[\n")
-	for i, context := range contexts {
-		b.WriteString(indent + unit + "{\n")
-		b.WriteString(indent + unit + unit + "\"context\": " + jsonString(context) + ",\n")
-		b.WriteString(indent + unit + unit + "\"bindings\": {\n")
-		for j, row := range chords[context] {
-			b.WriteString(indent + unit + unit + unit + jsonString(row.Key) + ": " + row.Value)
-			if j < len(chords[context])-1 {
-				b.WriteString(",")
-			}
-			b.WriteString("\n")
-		}
-		b.WriteString(indent + unit + unit + "}\n")
-		b.WriteString(indent + unit + "}")
-		if i < len(contexts)-1 {
-			b.WriteString(",")
-		}
-		b.WriteString("\n")
-	}
-	b.WriteString(indent + "]")
-	return b.String()
+	return changed(nil, "claude", path, old, obj.data), nil
 }

@@ -31,9 +31,12 @@ source ~/.bashrc
 The public launcher is `~/.local/bin/tesseract`. The internal runtime still lives
 under `~/.tesseract/bin/tesseract`, with the release bundle in `~/.tesseract/app`.
 
-`tesseract` also owns the keyd sticky-keys config. The editable file stays
-`~/.config/km/keyd.config`. `tesseract km config`, `tesseract km apply`, and
-`tesseract km status` edit, install, and inspect it. The `km` command is the
+`tesseract` also owns the keyd sticky-keys config. Its source is
+`keyd/keyd.config` in this repo. `tesseract km config [<checkout>]` opens it,
+`tesseract km apply [<checkout>]` installs it as `/etc/keyd/sticky_keys.conf`
+only when the checkout's HEAD is an ancestor of `origin/main` and the file is
+committed, and `tesseract km status` inspects the service. The checkout defaults
+to the working directory's. The `km` command is the
 same installed binary. `musica` is that same binary for the player: `musica`
 and `tesseract musica` open the Musica center, and `musica serve` keeps the
 session that center draws.
@@ -45,6 +48,22 @@ Installer shortcuts:
 - `./install.sh version 0.1.0`: install a specific release
 - `./install.sh upgrade`: upgrade to the latest release if newer
 - `./install.sh upgrade tmux key F8`: override the tmux index shortcut if you want a different key
+- `./install.sh from <checkout>`: build and install a checkout; `c3po version check`
+  must pass
+- `./install.sh from <binary>`: install a local binary only when the commit it
+  embeds is an ancestor of `origin/main`; a binary with no commit is refused
+
+Whole files tesseract owns, which no other program writes, live in this repo
+and are installed only from a clean commit on `origin/main`. Run from a checkout,
+`install.sh` installs `hypr/tesseract.lua` as `~/.config/hypr/tesseract.lua`, with
+`@HOME@` replaced by your home, `hypr/launch-chromium-devtools.sh` as
+`~/.config/hypr/launch-chromium-devtools.sh`, and `claude/keybindings.json` as
+`~/.claude/keybindings.json`. It refuses when those files are uncommitted or HEAD
+is not on `origin/main`. Sqlite keeps only single keys inside files another
+program also writes, and never the same bytes as git.
+
+`./push_release_upgrade.sh` tags and publishes a release only when the tree is
+clean and HEAD is the commit `origin/main` points at.
 
 The installer never edits shell startup files automatically. If `~/.local/bin`
 is already on your `PATH`, no shell change is needed.
@@ -482,10 +501,8 @@ tesseract set theme tokyo-night
 tesseract set theme ember --from https://github.com/example/omarchy-ember-theme.git
 tesseract set font "JetBrainsMono Nerd Font"
 tesseract set background ~/Pictures/sky.png
-tesseract register bind "SUPER + E" uwsm-app -- nautilus
-tesseract register layer widget-chrome blur=true ignore_alpha=0.45
 tesseract register plugin acme.weather https://github.com/acme/omarchy-weather.git
-tesseract unregister bind "SUPER + E"
+tesseract unregister plugin acme.weather
 tesseract list desktop
 tesseract apply desktop
 tesseract apply theme
@@ -496,11 +513,13 @@ tesseract restore desktop
   record. Run it once to start a record.
 - `set` runs `omarchy theme set`, `omarchy font set`, or `omarchy theme bg set`
   and records the value only after that command succeeds.
-- `register` and `unregister` change the record only. `apply desktop` renders
-  binds and layer rules into `~/.config/hypr/tesseract.lua` with `o.rebind` and
-  `hl.layer_rule`, adds one guarded `require` line to `hyprland.lua`, reloads
-  through `omarchy restart hyprctl`, and puts the previous file back when
-  `hyprctl configerrors` reports anything.
+- `register plugin` and `unregister plugin` change the record only.
+- Hyprland binds and layer rules are not in the record. Their source is
+  `hypr/tesseract.lua` in this repo, and `install.sh` installs it.
+  `register bind|layer` and `unregister bind|layer` are refused. `apply desktop`
+  never writes `tesseract.lua`; it adds one guarded `require` line to
+  `hyprland.lua` when that line is missing, reloads through
+  `omarchy restart hyprctl`, and reports what `hyprctl configerrors` prints.
 - `apply desktop` sets only the theme, font, or background that differs,
   enables plugins with `omarchy plugin enable` or `omarchy plugin add`, and
   installs the Omarchy `post-update`, `theme-set`, and `font-set` hooks that run
@@ -511,12 +530,14 @@ tesseract restore desktop
   background read. It runs neither `install.sh` nor `omarchy theme set`, leaves
   the files `omarchy theme set` generated, and reloads a background on screen
   that is one of the theme's files with `omarchy shell background setInstant`.
+  It refuses a directory outside a git worktree, a directory with uncommitted
+  changes, and a worktree whose HEAD is not an ancestor of `origin/main`.
   Inside a c3po harness Session the broker stages the Session's `theme/` for the
   operator instead.
 - `restore desktop` rebuilds a new machine: theme install then set, font,
-  background, plugins, Hyprland, then `km apply`. It stops when the recorded
-  font is not installed. It writes `~/.config/km/keyd.config` from the record
-  only when that file is absent.
+  background, plugins, the Hyprland guard line, then `km apply` from the working
+  directory's checkout. It stops when the recorded font is not installed. It
+  never writes a keyd config; the record holds none.
 
 The record is the sqlite file
 `$XDG_RUNTIME_DIR/tesseract-desktop/tesseract-desktop.sqlite`, backed up to
@@ -597,8 +618,8 @@ the old s3 object are left in place. Install disables the old desk timer.
 
 ## Agent tools
 
-The Grok, Claude, and Codex TUI themes and key bindings are their own tool
-kind. They never go through `tesseract set theme`, the desktop record, or
+The Grok, Claude, and Codex TUI themes and the Codex key bindings are their
+own tool kind. They never go through `tesseract set theme`, the desktop record, or
 Omarchy; `tesseract set theme` stays the Omarchy theme.
 
 ```bash
@@ -613,9 +634,7 @@ tesseract tool set grok prompt-bg none
 tesseract tool set claude theme dark
 tesseract tool set claude tui fullscreen
 tesseract tool set codex theme mono-dark
-tesseract tool bind claude Global ctrl+q app:exit
 tesseract tool bind codex pager scroll_up up,k,ctrl-k
-tesseract tool unbind claude Global ctrl+q
 tesseract tool unbind codex composer queue
 ```
 
@@ -624,7 +643,6 @@ tesseract tool unbind codex composer queue
 | Grok | `~/.grok/config.toml` | `[ui] theme`, `[ui] vim_mode`, `[features] terminal_theme` |
 | Grok | `~/.grok/pager.toml` | `[scrollback.blocks.prompt] bg` |
 | Claude | `~/.claude/settings.json` | `theme`, `tui` |
-| Claude | `~/.claude/keybindings.json` | the whole `bindings` keymap |
 | Codex | `~/.codex/config.toml` | top-level `theme`, `[tui.keymap.global]`, `[tui.keymap.composer]`, `[tui.keymap.pager]` |
 
 - `snapshot` with no name reads all three tools; `apply` with no name writes
@@ -633,11 +651,14 @@ tesseract tool unbind codex composer queue
 - `apply` changes only the owned keys and leaves every other byte alone. It
   never reads Codex's other tables, so provider tokens and hook state stay out
   of the record and the output.
-- Only `pager.toml` and `keybindings.json` are created when missing.
+- `~/.claude/keybindings.json` is a whole file tesseract owns, so its source is
+  `claude/keybindings.json` in this repo and `install.sh` installs it. `tool
+  snapshot` and `tool apply` never read or write it, and `tool bind claude` and
+  `tool unbind claude` are refused.
+- Only `pager.toml` is created when missing.
   `config.toml` and `settings.json` must exist, or the command fails and
   changes nothing.
-- Grok has no keybindings file; `vim` is its key setting. A Claude action of
-  `null` unbinds that chord's default.
+- Grok has no keybindings file; `vim` is its key setting.
 - `tool vim snapshot` records `.vimrc`, `.vimrc.d`, `.config/vim`, and the
   `.vim` ftplugin, after, colors, plugin, and syntax directories. `tool vim
   apply` writes those files back. View, undo, and swap files stay local.

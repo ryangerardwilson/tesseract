@@ -23,7 +23,7 @@ import (
 	"github.com/ryangerardwilson/tesseract/internal/version"
 )
 
-const usage = "valid shape: tesseract open picker | tesseract open browser | tesseract open space | tesseract reload bindings | tesseract restore sessions | tesseract snapshot sessions | tesseract reboot | tesseract attach session <name> | tesseract quickshell list | tesseract quickshell select <name> | tesseract space list | tesseract space new | tesseract space focus <workspace-id> <address> | tesseract space move <workspace-id> <address> | tesseract space close <workspace-id> | tesseract display watch | tesseract display status | tesseract display pin <workspace-id> | tesseract km config | tesseract km apply | tesseract km status | tesseract musica | tesseract slack | " + desktop.Usage + " | " + tool.Usage + " | " + peer.Usage
+const usage = "valid shape: tesseract open picker | tesseract open browser | tesseract open space | tesseract reload bindings | tesseract restore sessions | tesseract snapshot sessions | tesseract reboot | tesseract attach session <name> | tesseract quickshell list | tesseract quickshell select <name> | tesseract space list | tesseract space new | tesseract space focus <workspace-id> <address> | tesseract space move <workspace-id> <address> | tesseract space close <workspace-id> | tesseract display watch | tesseract display status | tesseract display pin <workspace-id> | tesseract km config [<checkout>] | tesseract km apply [<checkout>] | tesseract km status | tesseract musica | tesseract slack | " + desktop.Usage + " | " + tool.Usage + " | " + peer.Usage
 
 const helpText = `tesseract
 tmux session picker and restore utility
@@ -92,9 +92,9 @@ features:
   tesseract display status
   tesseract display pin 3
 
-  edit, install, or inspect the managed keyd sticky-keys config; a successful km apply
-  is recorded in the desktop record for restore desktop
-  # km config | km apply | km status
+  edit, install, or inspect the keyd sticky-keys config, keyd/keyd.config in a tesseract
+  checkout; km apply installs it only from a clean commit on origin/main
+  # km config [<checkout>] | km apply [<checkout>] | km status
   tesseract km config
   tesseract km apply
   tesseract km status
@@ -111,19 +111,12 @@ features:
   tesseract set font "JetBrainsMono Nerd Font"
   tesseract set background ~/Pictures/sky.png
 
-  record a Hyprland bind or layer rule; apply desktop renders it into ~/.config/hypr/tesseract.lua
-  # register bind <chord> <command...> | register layer <namespace> <key=value...>
-  tesseract register bind "SUPER + E" uwsm-app -- nautilus
-  tesseract register layer widget-chrome blur=true ignore_alpha=0.45
-
   record an Omarchy shell plugin and its git URL or local path; apply desktop enables it
   # register plugin <id> <source>
   tesseract register plugin acme.weather https://github.com/acme/omarchy-weather.git
 
-  remove a bind, layer rule, or plugin from the record
-  # unregister bind <chord> | unregister layer <namespace> | unregister plugin <id>
-  tesseract unregister bind "SUPER + E"
-  tesseract unregister layer widget-chrome
+  remove a plugin from the record
+  # unregister plugin <id>
   tesseract unregister plugin acme.weather
 
   make the machine match the desktop record, and install the Omarchy post-update,
@@ -133,7 +126,8 @@ features:
 
   write a theme directory onto ~/.config/omarchy/themes/tesseract and, while
   tesseract is the live theme, ~/.local/state/omarchy/current/theme, then reload
-  the background on screen when it is one of the theme's files
+  the background on screen when it is one of the theme's files; refused unless <dir>
+  is committed in a git worktree whose HEAD is an ancestor of origin/main
   # apply theme [<dir>]   (default ./theme)
   tesseract apply theme
 
@@ -146,12 +140,14 @@ features:
   tesseract snapshot desktop
 
   rebuild a new machine from the desktop record: theme, font, background, plugins,
-  Hyprland, then km apply; stops when the recorded font is not installed
+  the Hyprland guard line, then km apply from the working directory's checkout;
+  stops when the recorded font is not installed
   # restore desktop
   tesseract restore desktop
 
-  keep the Grok, Claude, and Codex themes and key bindings in the tool record; apply writes only
-  the keys tesseract owns in each tool's files and never runs Omarchy
+  keep the Grok, Claude, and Codex themes and the Codex key bindings in the tool record; apply
+  writes only the keys tesseract owns in each tool's files and never runs Omarchy; Claude's
+  keybindings.json is claude/keybindings.json in git, and install.sh installs it
   # tool list | tool snapshot [grok|claude|codex] | tool apply [grok|claude|codex]
   tesseract tool list
   tesseract tool snapshot
@@ -160,11 +156,8 @@ features:
   # tool set claude theme <name> | tool set claude tui <name> | tool set codex theme <name>
   tesseract tool set grok vim on
   tesseract tool set codex theme mono-dark
-  # tool bind claude <context> <chord> <action> | tool bind codex <scope> <action> <chord>[,<chord>...]
-  tesseract tool bind claude Global ctrl+q app:exit
+  # tool bind codex <scope> <action> <chord>[,<chord>...] | tool unbind codex <scope> <action>
   tesseract tool bind codex pager scroll_up up,k,ctrl-k
-  # tool unbind claude <context> <chord> | tool unbind codex <scope> <action>
-  tesseract tool unbind claude Global ctrl+q
   tesseract tool unbind codex composer queue
 
   mark a session managed: one window, panes side by side, a name of letters, digits,
@@ -352,10 +345,17 @@ func runKM(argv []string, api *tmux.API, out io.Writer, errOut io.Writer) int {
 	if len(argv) == 1 && argv[0] == "upgrade" {
 		return upgradeApp(api, errOut)
 	}
-	if len(argv) == 1 && argv[0] == "apply" {
-		return applyKM(keyd.NewRunner(out, errOut, os.Stdin), errOut)
+	if (len(argv) == 1 || len(argv) == 2) && (argv[0] == "apply" || argv[0] == "config") {
+		dir := "."
+		if len(argv) == 2 {
+			dir = argv[1]
+		}
+		if argv[0] == "apply" {
+			return applyKM(keyd.NewRunner(out, errOut, os.Stdin), dir, errOut)
+		}
+		return configKM(keyd.NewRunner(out, errOut, os.Stdin), dir, errOut)
 	}
-	if len(argv) == 1 && (argv[0] == "config" || argv[0] == "status") {
+	if len(argv) == 1 && argv[0] == "status" {
 		return keyd.NewRunner(out, errOut, os.Stdin).Run(argv)
 	}
 	keyd.WriteHelp(out)
@@ -392,6 +392,9 @@ func dispatch(argv []string, api *tmux.API, out io.Writer) error {
 	if len(argv) == 2 && argv[0] == "__desktop-select" {
 		_, err := quickshell.DesktopSelectSession(api, argv[1])
 		return err
+	}
+	if len(argv) == 1 && argv[0] == "__commit" {
+		return writeCommit(out)
 	}
 	if len(argv) == 2 && argv[0] == "__install-assets" {
 		return assets.Write(argv[1])

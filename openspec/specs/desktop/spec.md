@@ -1,11 +1,11 @@
 # desktop Specification
 
 ## Purpose
-Define the desktop record: the theme, font, background, Hyprland overrides, and shell plugins the operator configures through tesseract. The record is the source of truth, and tesseract performs each change through the Omarchy CLI.
+Define the desktop record: the theme, font, background, and shell plugins the operator configures through tesseract. The record is the source of truth for them, and tesseract performs each change through the Omarchy CLI. Hyprland binds and layer rules and the keyd config are whole files tesseract owns; git holds them, not the record.
 ## Requirements
 ### Requirement: The desktop record is its own database
 
-Tesseract SHALL keep the desktop record in the sqlite database `tesseract-desktop` at `$XDG_RUNTIME_DIR/tesseract-desktop/tesseract-desktop.sqlite`, backed up to `s3://backups/tesseract-desktop.sqlite`. The record MUST be separate from the session database `tesseract.sqlite`. It SHALL hold the tables `desktop_setting` (the theme, font, background, and optional theme install source), `hypr_override` (binds and layer rules), and `shell_plugin` (id and source). The record is the source of truth for the desktop.
+Tesseract SHALL keep the desktop record in the sqlite database `tesseract-desktop` at `$XDG_RUNTIME_DIR/tesseract-desktop/tesseract-desktop.sqlite`, backed up to `s3://backups/tesseract-desktop.sqlite`. The record MUST be separate from the session database `tesseract.sqlite`. It SHALL hold the tables `desktop_setting` (the theme, font, background, and optional theme install source) and `shell_plugin` (id and source). It MUST NOT hold Hyprland binds or layer rules or the keyd config: those are whole files tesseract owns, and git holds them. Opening a record that still holds the `hypr_override` table or a `keyd_config` setting SHALL drop them and publish the file. The record is the source of truth for the look and the plugins.
 
 #### Scenario: The record lives beside the session database
 
@@ -13,6 +13,13 @@ Tesseract SHALL keep the desktop record in the sqlite database `tesseract-deskto
 - **WHEN** a desktop command writes the record
 - **THEN** it MUST write `$XDG_RUNTIME_DIR/tesseract-desktop/tesseract-desktop.sqlite`
 - **AND** it MUST NOT open the session database `tesseract.sqlite`
+
+#### Scenario: An older record loses the moved rows
+
+- **GIVEN** a record with a plugin, a `hypr_override` table holding a bind, and a `keyd_config` setting
+- **WHEN** the operator runs `tesseract list desktop`
+- **THEN** it MUST print only the plugin
+- **AND** the `hypr_override` table MUST be gone and the file MUST be put to s3
 
 ### Requirement: The record is published after a write
 
@@ -58,7 +65,7 @@ When the local record file is missing, tesseract SHALL run `s3 get s3://backups/
 
 ### Requirement: list desktop prints the record
 
-`tesseract list desktop` SHALL print every row of the record, one tab-separated line per row: `setting`, the name, and the value for each setting, then `bind` or `layer` with the key and value, then `plugin` with the id and source. Desktop commands MUST NOT prepare or touch tmux.
+`tesseract list desktop` SHALL print every row of the record, one tab-separated line per row: `setting`, the name, and the value for each setting, then `plugin` with the id and source. Desktop commands MUST NOT prepare or touch tmux.
 
 #### Scenario: An empty record prints nothing
 
@@ -83,52 +90,6 @@ When the local record file is missing, tesseract SHALL run `s3 get s3://backups/
 - **WHEN** the operator runs `tesseract snapshot desktop`
 - **THEN** the command MUST fail
 - **AND** the record MUST NOT be written
-
-### Requirement: Hyprland overrides are registered in the record
-
-`tesseract register bind <chord> <command...>` SHALL write a `hypr_override` bind row for the chord, and `tesseract register layer <namespace> <rule...>` SHALL write a layer row for the namespace, replacing a row with the same key. Each rule word MUST be `key=value`. `tesseract unregister bind <chord>` and `tesseract unregister layer <namespace>` SHALL remove the row and MUST fail when the record has none. Register and unregister MUST NOT edit the live Hyprland files or run Omarchy.
-
-#### Scenario: A bind waits for apply
-
-- **GIVEN** `~/.config/hypr/hyprland.lua` exists
-- **WHEN** the operator runs `tesseract register bind "SUPER + E" nautilus`
-- **THEN** `tesseract list desktop` MUST print the bind
-- **AND** `hyprland.lua` MUST be unchanged and `tesseract.lua` MUST NOT exist
-
-#### Scenario: A rule that is not key=value is refused
-
-- **WHEN** the operator runs `tesseract register layer widget-chrome blur`
-- **THEN** the command MUST fail and write nothing
-
-### Requirement: apply desktop renders tesseract.lua
-
-`tesseract apply desktop` SHALL render `~/.config/hypr/tesseract.lua` from the `hypr_override` rows, one `o.rebind` call per bind and one `hl.layer_rule` call per layer. It SHALL append `if package.searchpath("hypr.tesseract", package.path) then require("hypr.tesseract") end` to the end of `hyprland.lua` only when that line is missing. It SHALL reload through `omarchy restart hyprctl` and then run `hyprctl configerrors`. It MUST NOT reload when neither file changes. It MUST NOT render `bindings.conf` or `hyprland.conf` mirrors, MUST NOT create a missing `hyprland.lua`, and MUST NOT run `km apply`.
-
-#### Scenario: Overrides are rendered and the entry is guarded once
-
-- **GIVEN** a bind row and a layer row
-- **WHEN** the operator runs `tesseract apply desktop` twice
-- **THEN** `tesseract.lua` MUST hold the `o.rebind` and `hl.layer_rule` calls
-- **AND** `hyprland.lua` MUST end with the guard line exactly once
-- **AND** Hyprland MUST be reloaded once
-
-#### Scenario: A removed override leaves the file
-
-- **GIVEN** an applied bind
-- **WHEN** the operator unregisters it and applies again
-- **THEN** `tesseract.lua` MUST hold no `o.rebind` call
-
-### Requirement: A rejected render is rolled back
-
-When `hyprctl configerrors` prints anything after the reload, apply SHALL restore the previous `tesseract.lua`, or remove a first render, reload again, and fail with the errors.
-
-#### Scenario: Hyprland rejects the new file
-
-- **GIVEN** a previous `tesseract.lua` and a bind Hyprland rejects
-- **WHEN** the operator runs `tesseract apply desktop`
-- **THEN** the command MUST fail and print the config errors
-- **AND** `tesseract.lua` MUST hold the previous text
-- **AND** Hyprland MUST be reloaded a second time
 
 ### Requirement: apply desktop marks its own writes
 
@@ -264,18 +225,18 @@ Apply SHALL read `omarchy plugin list --json`. A recorded plugin Omarchy lists a
 - **GIVEN** `acme.clock` is recorded from a local path and Omarchy does not list it
 - **WHEN** `tesseract apply desktop` runs
 - **THEN** the command MUST fail and name `acme.clock`
-- **AND** `tesseract.lua` MUST still be rendered
+- **AND** `hyprland.lua` MUST still end with the guard line
 
 ### Requirement: restore desktop rebuilds a new machine in order
 
-`tesseract restore desktop` SHALL open the record, fetching it from s3 when the local file is missing, and SHALL then run, in this order: the theme (install from the recorded source with `omarchy theme install` when `omarchy theme dir` names a missing directory, then `omarchy theme set` when the live theme still differs), the font, the background, the plugins, the Hyprland render and reload, and last `km apply`. When the theme directory already exists, `omarchy theme set` SHALL be enough. Restore MUST NOT restore secrets, the session sqlite, compositor state, windows, workspaces, `monitors.lua`, Omarchy toggles, plugin or theme source bytes, image bytes, or `apps.json`.
+`tesseract restore desktop` SHALL open the record, fetching it from s3 when the local file is missing, and SHALL then run, in this order: the theme (install from the recorded source with `omarchy theme install` when `omarchy theme dir` names a missing directory, then `omarchy theme set` when the live theme still differs), the font, the background, the plugins, the Hyprland guard line and its reload, and last `km apply` from the working directory's tesseract checkout. When the theme directory already exists, `omarchy theme set` SHALL be enough. Restore MUST NOT restore secrets, the session sqlite, compositor state, windows, workspaces, `monitors.lua`, Omarchy toggles, plugin or theme source bytes, image bytes, `apps.json`, `tesseract.lua`, or a keyd config.
 
 #### Scenario: A new machine comes back
 
-- **GIVEN** a record with a theme and its source, a font, a background, a plugin, a bind, and a keyd config, and a machine with none of them
+- **GIVEN** a record with a theme and its source, a font, a background, and a plugin, a machine with none of them, and a working directory that is a tesseract checkout on `origin/main`
 - **WHEN** the operator runs `tesseract restore desktop`
 - **THEN** it MUST run `omarchy theme install`, `omarchy font set`, `omarchy theme bg set`, `omarchy plugin add`, and `omarchy restart hyprctl` in that order
-- **AND** it MUST run `km apply` after all of them
+- **AND** it MUST run `km apply` of the checkout's `keyd/keyd.config` after all of them
 
 #### Scenario: An installed theme is only set
 
@@ -304,30 +265,13 @@ When the local record is missing and `s3 get` fails for a reason other than not 
 - **WHEN** the operator runs `tesseract restore desktop`
 - **THEN** the command MUST fail and `tesseract.lua` MUST be unchanged
 
-### Requirement: restore desktop writes keyd.config only when absent
-
-Restore SHALL write the recorded keyd config to `~/.config/km/keyd.config` only when that file is absent, and SHALL then run `km apply` last. An existing file MUST be kept. With no file and no recorded config, `km apply` SHALL be skipped.
-
-#### Scenario: The keyd config comes back
-
-- **GIVEN** a recorded keyd config and no `~/.config/km/keyd.config`
-- **WHEN** the operator runs `tesseract restore desktop`
-- **THEN** the file MUST hold the recorded text
-- **AND** `km apply` MUST run after the Hyprland reload
-
-#### Scenario: An edited keyd config stays
-
-- **GIVEN** `~/.config/km/keyd.config` exists
-- **WHEN** the operator runs `tesseract restore desktop`
-- **THEN** the file MUST be unchanged and `km apply` MUST run
-
 ### Requirement: apply theme writes a theme directory onto the live copies
 
-`tesseract apply theme [<dir>]` SHALL read the theme directory `<dir>`, `./theme` when none is named, and SHALL refuse, writing nothing, a directory without `colors.toml` or one holding a symlink or any file that is not regular. It SHALL skip `.git`. It SHALL write every file of the theme, with its mode, onto `~/.config/omarchy/themes/tesseract`, and, while `theme.name` in `~/.local/state/omarchy/current` is `tesseract`, onto `~/.local/state/omarchy/current/theme`. While another theme is live it MUST NOT write the current copy. A file whose bytes and mode already match SHALL NOT be rewritten, and files a destination holds that the theme does not SHALL stay. It MUST NOT run `install.sh` or `omarchy theme set`, and SHALL hold the apply lock while it writes. When the background link resolves to one of the theme's files in the current copy, it SHALL run `omarchy shell background setInstant <path>` with `TESSERACT_DESKTOP_APPLYING=1`; any other background SHALL be left alone.
+`tesseract apply theme [<dir>]` SHALL read the theme directory `<dir>`, `./theme` when none is named, and SHALL refuse, writing nothing, a directory without `colors.toml` or one holding a symlink or any file that is not regular. It SHALL then refuse, writing nothing, unless `<dir>` is inside a git worktree, `<dir>` has no uncommitted or untracked change, and the worktree's HEAD is an ancestor of `origin/main`. A copied directory with no git metadata MUST be refused. The gate is cleanliness and ancestry only; it MUST NOT demand a version change. It SHALL skip `.git`. It SHALL write every file of the theme, with its mode, onto `~/.config/omarchy/themes/tesseract`, and, while `theme.name` in `~/.local/state/omarchy/current` is `tesseract`, onto `~/.local/state/omarchy/current/theme`. While another theme is live it MUST NOT write the current copy. A file whose bytes and mode already match SHALL NOT be rewritten, and files a destination holds that the theme does not SHALL stay. It MUST NOT run `install.sh` or `omarchy theme set`, and SHALL hold the apply lock while it writes. When the background link resolves to one of the theme's files in the current copy, it SHALL run `omarchy shell background setInstant <path>` with `TESSERACT_DESKTOP_APPLYING=1`; any other background SHALL be left alone.
 
 #### Scenario: A theme edit reaches the screen
 
-- **GIVEN** tesseract is the live theme and the background link points at `backgrounds/0-mono-dark.png` in the current copy
+- **GIVEN** tesseract is the live theme, the background link points at `backgrounds/0-mono-dark.png` in the current copy, and `<dir>` is committed in a checkout whose HEAD is `origin/main`
 - **WHEN** the operator runs `tesseract apply theme <dir>` with a changed `alacritty.toml` and background
 - **THEN** both copies SHALL hold the new files, the generated files of the current copy SHALL stay
 - **AND** `omarchy shell background setInstant` SHALL run with that path
@@ -342,4 +286,56 @@ Restore SHALL write the recorded keyd config to `~/.config/km/keyd.config` only 
 
 - **WHEN** the operator runs `tesseract apply theme <dir>` on a directory without `colors.toml`, or with a symlink in it
 - **THEN** the command SHALL fail and nothing SHALL be written
+
+#### Scenario: A copied theme is refused
+
+- **GIVEN** `<dir>` is a theme directory outside any git worktree
+- **WHEN** the operator runs `tesseract apply theme <dir>`
+- **THEN** the command SHALL fail and nothing SHALL be written
+
+#### Scenario: An uncommitted or unlanded theme is refused
+
+- **GIVEN** `<dir>` has an uncommitted edit, or its checkout's HEAD is a commit `origin/main` does not contain
+- **WHEN** the operator runs `tesseract apply theme <dir>`
+- **THEN** the command SHALL fail and nothing SHALL be written
+
+### Requirement: Hyprland binds and layer rules live in git
+
+The source of `~/.config/hypr/tesseract.lua` SHALL be `hypr/tesseract.lua` in the tesseract repo, and `install.sh` SHALL install it. `tesseract register bind`, `register layer`, `unregister bind`, and `unregister layer` MUST fail with an error that names `hypr/tesseract.lua`, and MUST NOT write the record, edit any Hyprland file, or run Omarchy. `register plugin` and `unregister plugin` are unchanged.
+
+#### Scenario: A bind registration is refused
+
+- **GIVEN** `~/.config/hypr/hyprland.lua` exists
+- **WHEN** the operator runs `tesseract register bind "SUPER + E" nautilus`
+- **THEN** the command MUST fail and name `hypr/tesseract.lua`
+- **AND** no record file MUST be written and `hyprland.lua` MUST be unchanged
+
+### Requirement: apply desktop guards hyprland.lua and leaves tesseract.lua
+
+`tesseract apply desktop` SHALL append `if package.searchpath("hypr.tesseract", package.path) then require("hypr.tesseract") end` to the end of `hyprland.lua` only when that line is missing, then reload through `omarchy restart hyprctl` and run `hyprctl configerrors`, failing with any errors it prints. It MUST NOT reload when the line is already there. It MUST NOT create, write, or remove `tesseract.lua`, MUST NOT create a missing `hyprland.lua`, MUST NOT render `bindings.conf` or `hyprland.conf` mirrors, and MUST NOT run `km apply`.
+
+#### Scenario: The entry is guarded once
+
+- **GIVEN** an installed `tesseract.lua` and a `hyprland.lua` without the guard
+- **WHEN** the operator runs `tesseract apply desktop` twice
+- **THEN** `hyprland.lua` MUST end with the guard line exactly once
+- **AND** Hyprland MUST be reloaded once
+- **AND** `tesseract.lua` MUST be unchanged
+
+#### Scenario: No tesseract.lua is created
+
+- **GIVEN** no `tesseract.lua`
+- **WHEN** the operator runs `tesseract apply desktop`
+- **THEN** `tesseract.lua` MUST still not exist
+
+### Requirement: restore desktop writes no keyd config
+
+Restore MUST NOT write `~/.config/km/keyd.config` or any other keyd config. Its last step SHALL be `km apply` from the working directory's checkout, which installs `keyd/keyd.config` only from a clean commit on `origin/main`. A refused `km apply` SHALL fail the restore after the other steps ran.
+
+#### Scenario: Restore outside a checkout
+
+- **GIVEN** the working directory is not inside a git worktree
+- **WHEN** the operator runs `tesseract restore desktop`
+- **THEN** the command MUST fail naming `km apply`
+- **AND** nothing MUST be installed under `/etc/keyd`
 

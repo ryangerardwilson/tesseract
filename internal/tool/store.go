@@ -3,6 +3,7 @@ package tool
 import (
 	"fmt"
 	"io"
+	"os"
 	"strings"
 
 	"github.com/ryangerardwilson/tesseract/internal/appdb"
@@ -21,9 +22,10 @@ const settingModel = "model tool_setting\n" +
 	"  check (tool in ('grok', 'claude', 'codex'))\n" +
 	"  index tool_setting_name unique tool name\n"
 
-// tool_binding holds one row per tool, scope, and key: a claude context and
-// chord with the action as JSON, or a codex scope and action with the chords
-// as a JSON array. The id keeps file order.
+// tool_binding holds one row per codex scope and action, with the chords as
+// a JSON array. The id keeps file order. The check still admits claude so an
+// older file opens; Open deletes those rows, since claude/keybindings.json in
+// git is the source.
 const bindingModel = "model tool_binding\n" +
 	"  id integer primary key\n" +
 	"  tool text not null\n" +
@@ -93,12 +95,26 @@ type Store struct {
 }
 
 // Open prepares the database. A missing local file is fetched from s3 first.
+// Claude binding rows left from before keybindings.json moved into git are
+// deleted, and the file is published again so the backup loses them too.
 func Open() (*Store, error) {
 	path := appdb.File(databaseName)
 	if err := appdb.Prepare(path, databaseName, settingModel+"\n"+bindingModel+"\n"+fileModel); err != nil {
 		return nil, fmt.Errorf("open %s: %w", databaseName, err)
 	}
-	return &Store{path: path}, nil
+	store := &Store{path: path}
+	var rows []struct {
+		N int `json:"n"`
+	}
+	if err := appdb.QueryJSON(path, "SELECT COUNT(*) AS n FROM tool_binding WHERE tool = 'claude'", &rows); err != nil {
+		return nil, err
+	}
+	if len(rows) > 0 && rows[0].N > 0 {
+		if err := store.write([]string{"DELETE FROM tool_binding WHERE tool = 'claude'"}, os.Stderr); err != nil {
+			return nil, err
+		}
+	}
+	return store, nil
 }
 
 // Load reads the whole record, settings by tool and name, bindings in id

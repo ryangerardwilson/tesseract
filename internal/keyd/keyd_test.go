@@ -23,54 +23,37 @@ func TestNoArgsMatchesHelp(t *testing.T) {
 	}
 }
 
-func TestEnsureConfigSeedsXDGTarget(t *testing.T) {
-	configHome := t.TempDir()
-	result := runCLI(t, []string{"config"}, map[string]string{
-		"XDG_CONFIG_HOME": configHome,
-		"EDITOR":          "/usr/bin/true",
-	}, nil)
-
-	if result.code != 0 {
-		t.Fatalf("exit = %d, stderr = %s", result.code, result.stderr)
-	}
-	target := filepath.Join(configHome, "km", "keyd.config")
-	if _, err := os.Stat(target); err != nil {
-		t.Fatalf("expected config target: %v", err)
+func TestConfigAndApplyRefuseWithoutASource(t *testing.T) {
+	for _, verb := range []string{"config", "apply"} {
+		result := runCLI(t, []string{verb}, map[string]string{"EDITOR": "/usr/bin/true"}, &recordingExecutor{})
+		if result.code == 0 || !strings.Contains(result.stderr, "km needs keyd/keyd.config from a tesseract checkout") {
+			t.Fatalf("%s: exit = %d, stderr = %s", verb, result.code, result.stderr)
+		}
 	}
 }
 
-func TestEnsureConfigMigratesLegacyTarget(t *testing.T) {
-	configHome := t.TempDir()
-	legacyDir := filepath.Join(configHome, legacyAppName)
-	if err := os.MkdirAll(legacyDir, 0o755); err != nil {
+func TestConfigOpensTheCheckoutSource(t *testing.T) {
+	source := filepath.Join(t.TempDir(), "keyd", "keyd.config")
+	if err := os.MkdirAll(filepath.Dir(source), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	legacyConfig := filepath.Join(legacyDir, "keyd.config")
-	if err := os.WriteFile(legacyConfig, []byte("[ids]\n*\n"), 0o644); err != nil {
+	if err := os.WriteFile(source, []byte("[ids]\n*\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-
-	result := runCLI(t, []string{"config"}, map[string]string{
-		"XDG_CONFIG_HOME": configHome,
-		"EDITOR":          "/usr/bin/true",
-	}, nil)
-
+	exe := &recordingExecutor{}
+	result := runCLIWithOptions(t, []string{"config"}, map[string]string{"EDITOR": "vi"}, exe, func(r *Runner) {
+		r.Source = source
+	})
 	if result.code != 0 {
 		t.Fatalf("exit = %d, stderr = %s", result.code, result.stderr)
 	}
-	target := filepath.Join(configHome, "km", "keyd.config")
-	content, err := os.ReadFile(target)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if string(content) != "[ids]\n*\n" {
-		t.Fatalf("migrated content = %q", content)
+	if want := []string{"vi", source}; !reflect.DeepEqual(exe.attachedArgs, want) {
+		t.Fatalf("editor args = %q, want %q", exe.attachedArgs, want)
 	}
 }
 
 func TestApplyRetriesReloadAfterSocketError(t *testing.T) {
-	configHome := t.TempDir()
-	target := filepath.Join(configHome, "km", "keyd.config")
+	target := filepath.Join(t.TempDir(), "keyd", "keyd.config")
 	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -87,7 +70,8 @@ func TestApplyRetriesReloadAfterSocketError(t *testing.T) {
 		},
 	}
 
-	result := runCLIWithOptions(t, []string{"apply"}, map[string]string{"XDG_CONFIG_HOME": configHome}, exe, func(r *Runner) {
+	result := runCLIWithOptions(t, []string{"apply"}, nil, exe, func(r *Runner) {
+		r.Source = target
 		r.EUID = 0
 		r.SocketExists = func(string) bool { return true }
 		r.Sleep = func(time.Duration) {}

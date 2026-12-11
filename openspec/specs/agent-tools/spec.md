@@ -5,7 +5,7 @@ Define the agent tool record: the Grok, Claude, and Codex theme and key settings
 ## Requirements
 ### Requirement: The tool commands are the only writer of owned tool keys
 
-`tesseract tool` SHALL be the only writer the operator uses for the theme and key settings tesseract owns in Grok, Claude, and Codex. The owned keys SHALL be exactly: in `~/.grok/config.toml`, `[ui] theme`, `[ui] vim_mode`, and `[features] terminal_theme`; in `~/.grok/pager.toml`, `[scrollback.blocks.prompt] bg`; in `~/.claude/settings.json`, `theme` and `tui`; the whole `bindings` keymap of `~/.claude/keybindings.json`; in `~/.codex/config.toml`, the top-level `theme` and the tables `[tui.keymap.global]`, `[tui.keymap.composer]`, and `[tui.keymap.pager]`. `tesseract set theme` SHALL remain the Omarchy theme. The tool commands MUST NOT go through `tesseract set theme`, the desktop record, or any Omarchy command, and the desktop parser MUST reject them.
+`tesseract tool` SHALL be the only writer the operator uses for the theme and key settings tesseract owns inside Grok, Claude, and Codex files that the tool also writes. The owned keys SHALL be exactly: in `~/.grok/config.toml`, `[ui] theme`, `[ui] vim_mode`, and `[features] terminal_theme`; in `~/.grok/pager.toml`, `[scrollback.blocks.prompt] bg`; in `~/.claude/settings.json`, `theme` and `tui`; in `~/.codex/config.toml`, the top-level `theme` and the tables `[tui.keymap.global]`, `[tui.keymap.composer]`, and `[tui.keymap.pager]`. `~/.claude/keybindings.json` is a whole file tesseract owns: its source SHALL be `claude/keybindings.json` in the tesseract repo, installed by `install.sh`, and no tool command SHALL read or write it. `tesseract set theme` SHALL remain the Omarchy theme. The tool commands MUST NOT go through `tesseract set theme`, the desktop record, or any Omarchy command, and the desktop parser MUST reject them.
 
 #### Scenario: set theme stays the Omarchy theme
 
@@ -42,7 +42,7 @@ Tesseract SHALL keep the tool record in the sqlite database `tesseract-tools` at
 
 ### Requirement: snapshot reads and apply writes only owned keys
 
-`tesseract tool snapshot [grok|claude|codex]` SHALL read the owned keys of the named tool, or of all three when no tool is named, and replace that tool's rows. `tesseract tool apply [grok|claude|codex]` SHALL write the named tool's rows, or all three tools' rows, into their files. Apply SHALL change only the owned keys and MUST leave every other byte of each file unchanged. Snapshot and apply MUST NOT copy any other key into the record, a log, or the output. A missing file SHALL be created only for `~/.grok/pager.toml` and `~/.claude/keybindings.json`. When `~/.grok/config.toml`, `~/.claude/settings.json`, or `~/.codex/config.toml` is missing, the command MUST fail and MUST change nothing. Key order in `settings.json` MUST be kept for keys tesseract does not own.
+`tesseract tool snapshot [grok|claude|codex]` SHALL read the owned keys of the named tool, or of all three when no tool is named, and replace that tool's rows. `tesseract tool apply [grok|claude|codex]` SHALL write the named tool's rows, or all three tools' rows, into their files. Apply SHALL change only the owned keys and MUST leave every other byte of each file unchanged. Snapshot and apply MUST NOT copy any other key into the record, a log, or the output, and MUST NOT read, write, or create `~/.claude/keybindings.json`. A missing file SHALL be created only for `~/.grok/pager.toml`. When `~/.grok/config.toml`, `~/.claude/settings.json`, or `~/.codex/config.toml` is missing, the command MUST fail and MUST change nothing. Key order in `settings.json` MUST be kept for keys tesseract does not own.
 
 #### Scenario: Apply leaves the Codex provider token alone
 
@@ -64,9 +64,16 @@ Tesseract SHALL keep the tool record in the sqlite database `tesseract-tools` at
 - **WHEN** the operator runs `tesseract tool apply grok`
 - **THEN** `~/.grok/pager.toml` MUST hold `[scrollback.blocks.prompt]` with that `bg`
 
+#### Scenario: Claude keybindings are left alone
+
+- **GIVEN** `~/.claude/keybindings.json` holds bindings
+- **WHEN** the operator runs `tesseract tool snapshot claude` and then removes the file and runs `tesseract tool apply claude`
+- **THEN** the record MUST hold no Claude binding
+- **AND** `~/.claude/keybindings.json` MUST still not exist
+
 ### Requirement: list prints the tool record
 
-`tesseract tool list` SHALL print every row, one tab-separated line per row: the tool, `setting`, the name, and the value; or the tool, `bind`, the Claude context or Codex scope, the chord or action, and the action or comma-separated chords.
+`tesseract tool list` SHALL print every row, one tab-separated line per row: the tool, `setting`, the name, and the value; or `codex`, `bind`, the Codex scope, the action, and the comma-separated chords.
 
 #### Scenario: A Codex binding is listed
 
@@ -74,9 +81,9 @@ Tesseract SHALL keep the tool record in the sqlite database `tesseract-tools` at
 - **WHEN** the operator runs `tesseract tool list`
 - **THEN** it MUST print `codex`, `bind`, `pager`, `scroll_up`, and `up,k` on one line
 
-### Requirement: set and bind write the record and apply that tool
+### Requirement: set and codex bind write the record and apply that tool
 
-`tesseract tool set grok theme <name>`, `set grok vim on|off`, `set grok prompt-bg <value>`, `set claude theme <name>`, `set claude tui <name>`, and `set codex theme <name>` SHALL write one setting row. `tesseract tool bind claude <context> <chord> <action>` and `tesseract tool bind codex <scope> <action> <chord>[,<chord>...]` SHALL write one binding row. `tesseract tool unbind claude <context> <chord>` and `tesseract tool unbind codex <scope> <action>` SHALL remove one. Each SHALL then apply that one tool. When the tool has no rows yet, its files SHALL be read into the record first. Grok has no keybindings file; `vim` is its key setting.
+`tesseract tool set grok theme <name>`, `set grok vim on|off`, `set grok prompt-bg <value>`, `set claude theme <name>`, `set claude tui <name>`, and `set codex theme <name>` SHALL write one setting row. `tesseract tool bind codex <scope> <action> <chord>[,<chord>...]` SHALL write one binding row, and `tesseract tool unbind codex <scope> <action>` SHALL remove one. Each SHALL then apply that one tool. When the tool has no rows yet, its files SHALL be read into the record first. `tesseract tool bind claude` and `tesseract tool unbind claude` MUST fail with an error that names `claude/keybindings.json` and MUST write nothing. Grok has no keybindings file; `vim` is its key setting.
 
 #### Scenario: Vim mode is turned off
 
@@ -85,12 +92,11 @@ Tesseract SHALL keep the tool record in the sqlite database `tesseract-tools` at
 - **THEN** that line MUST read `vim_mode = false`
 - **AND** every other line of the file MUST be unchanged
 
-#### Scenario: A Claude chord is bound
+#### Scenario: A Claude bind is refused
 
-- **GIVEN** `~/.claude/keybindings.json` has a `Global` context
 - **WHEN** the operator runs `tesseract tool bind claude Global ctrl+t app:toggleTodos`
-- **THEN** the `Global` bindings MUST map `ctrl+t` to `app:toggleTodos`
-- **AND** the existing chords MUST keep their order
+- **THEN** the command MUST fail and name `claude/keybindings.json`
+- **AND** `~/.claude/keybindings.json` and the record MUST be unchanged
 
 #### Scenario: A Codex action is unbound
 
@@ -98,4 +104,14 @@ Tesseract SHALL keep the tool record in the sqlite database `tesseract-tools` at
 - **WHEN** the operator runs `tesseract tool unbind codex composer queue`
 - **THEN** `[tui.keymap.composer]` MUST no longer hold `queue`
 - **AND** the lines after that table MUST be unchanged
+
+### Requirement: The tool record holds no Claude keybindings
+
+The tool record MUST NOT hold Claude keybindings. Opening a record that still holds Claude `tool_binding` rows SHALL delete them and publish the file.
+
+#### Scenario: Old Claude rows are deleted
+
+- **GIVEN** the record holds a Claude binding row
+- **WHEN** the operator runs `tesseract tool list`
+- **THEN** the record MUST hold no Claude binding row afterward
 

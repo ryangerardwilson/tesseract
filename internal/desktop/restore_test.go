@@ -28,10 +28,6 @@ func newMachine(t *testing.T) *testEnv {
 	env.mustRun("set", "font", "Hack")
 	env.mustRun("set", "background", image)
 	env.mustRun("register", "plugin", "acme.weather", weatherURL)
-	env.mustRun("register", "bind", "SUPER + E", "nautilus")
-	if err := RecordKeydConfig("[main]\ncapslock = esc\n", io.Discard); err != nil {
-		t.Fatal(err)
-	}
 	for _, path := range []string{env.dbPath(), filepath.Join(env.stub, "font"), filepath.Join(env.stub, "omarchy.log"),
 		filepath.Join(env.home, ".local"), filepath.Join(env.home, ".config", "omarchy")} {
 		if err := os.RemoveAll(path); err != nil {
@@ -50,9 +46,6 @@ func TestRestoreRebuildsANewMachineInOrder(t *testing.T) {
 	if err != nil || restored.Failed != nil {
 		t.Fatalf("restore: %v %v\n%s", err, restored.Failed, errOut)
 	}
-	if restored.KeydConfig != "[main]\ncapslock = esc\n" {
-		t.Fatalf("keyd config = %q", restored.KeydConfig)
-	}
 	image := filepath.Join(env.home, "Pictures", "sky.png")
 	want := []string{
 		"1|theme install https://github.com/example/omarchy-ember-theme.git",
@@ -65,8 +58,11 @@ func TestRestoreRebuildsANewMachineInOrder(t *testing.T) {
 	if strings.Join(calls, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("omarchy calls =\n%s\nwant\n%s", strings.Join(calls, "\n"), strings.Join(want, "\n"))
 	}
-	if got := env.read(env.hypr("tesseract.lua")); !strings.Contains(got, `o.rebind("SUPER + E"`) {
-		t.Fatalf("tesseract.lua = %q", got)
+	if got := env.read(env.hypr("hyprland.lua")); !strings.HasSuffix(got, guardLine+"\n") {
+		t.Fatalf("hyprland.lua = %q", got)
+	}
+	if _, err := os.Stat(env.hypr("tesseract.lua")); !os.IsNotExist(err) {
+		t.Fatalf("restore wrote tesseract.lua: %v", err)
 	}
 	if _, err := os.Stat(hookPath("post-update")); err != nil {
 		t.Fatalf("restore left no post-update hook: %v", err)
@@ -107,8 +103,8 @@ func TestRestoreStopsWhenTheRecordedFontIsMissing(t *testing.T) {
 			t.Fatalf("restore went on past the missing font: %q", env.omarchyCalls())
 		}
 	}
-	if _, err := os.Stat(env.hypr("tesseract.lua")); !os.IsNotExist(err) {
-		t.Fatalf("restore rendered Hyprland after the missing font: %v", err)
+	if got := env.read(env.hypr("hyprland.lua")); got != entryLua {
+		t.Fatalf("restore guarded Hyprland after the missing font: %q", got)
 	}
 }
 
@@ -127,15 +123,5 @@ func TestRestoreFailsWithoutTheRecordAndKeepsTesseractLua(t *testing.T) {
 	}
 	if calls := env.omarchyCalls(); len(calls) != 0 {
 		t.Fatalf("restore ran omarchy without a record: %q", calls)
-	}
-}
-
-func TestListDesktopShowsTheKeydConfigSize(t *testing.T) {
-	env := newEnv(t)
-	if err := RecordKeydConfig("[main]\n", io.Discard); err != nil {
-		t.Fatal(err)
-	}
-	if got := env.mustRun("list", "desktop"); got != "setting\tkeyd_config\t7 bytes\n" {
-		t.Fatalf("list desktop = %q", got)
 	}
 }

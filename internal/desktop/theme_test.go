@@ -2,16 +2,43 @@ package desktop
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 )
 
-// themeSource writes a theme directory with colors, an alacritty file, an
-// executable hook, and a background.
+// git runs git in dir with a fixed identity and no user config.
+func (e *testEnv) git(dir string, args ...string) {
+	e.t.Helper()
+	cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
+	cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1",
+		"GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@t", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@t")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		e.t.Fatalf("git %v: %v\n%s", args, err, out)
+	}
+}
+
+// themeSource is theme/ of a checkout whose HEAD is origin/main, committed
+// clean: what apply theme accepts.
 func (e *testEnv) themeSource(opacity string) string {
 	e.t.Helper()
-	src := filepath.Join(e.t.TempDir(), "theme")
+	src := e.themeFiles(opacity)
+	root := filepath.Dir(src)
+	e.git(root, "init", "-q", "-b", "main")
+	e.git(root, "add", "-A")
+	e.git(root, "commit", "-qm", "theme")
+	e.git(root, "update-ref", "refs/remotes/origin/main", "HEAD")
+	return src
+}
+
+// themeFiles writes a theme directory with colors, an alacritty file, an
+// executable hook, and a background, outside any git worktree.
+func (e *testEnv) themeFiles(opacity string) string {
+	e.t.Helper()
+	parent := e.t.TempDir()
+	e.t.Setenv("GIT_CEILING_DIRECTORIES", filepath.Dir(parent))
+	src := filepath.Join(parent, "theme")
 	e.write(filepath.Join(src, "colors.toml"), "background = \"#000000\"\n")
 	e.write(filepath.Join(src, "alacritty.toml"), "[window]\nopacity = "+opacity+"\n")
 	e.write(filepath.Join(src, "backgrounds", "0-mono-dark.png"), "png "+opacity)
@@ -128,6 +155,45 @@ func TestApplyThemeRefusesASymlink(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(env.home, ".config", "omarchy", "themes", "tesseract")); !os.IsNotExist(err) {
 		t.Fatalf("a refused theme was written: %v", err)
+	}
+}
+
+func TestApplyThemeRefusesACopyWithoutGit(t *testing.T) {
+	env := newEnv(t)
+	src := env.themeFiles("0.5")
+
+	if code, _, errOut := env.run("apply", "theme", src); code == 0 || !strings.Contains(errOut, "not inside a git worktree") {
+		t.Fatalf("code = %d, stderr = %q", code, errOut)
+	}
+	if _, err := os.Stat(filepath.Join(env.home, ".config", "omarchy", "themes", "tesseract")); !os.IsNotExist(err) {
+		t.Fatalf("a copied theme was written: %v", err)
+	}
+}
+
+func TestApplyThemeRefusesAnUncommittedEdit(t *testing.T) {
+	env := newEnv(t)
+	src := env.themeSource("0.6")
+	env.write(filepath.Join(src, "alacritty.toml"), "[window]\nopacity = 0.7\n")
+
+	if code, _, errOut := env.run("apply", "theme", src); code == 0 || !strings.Contains(errOut, "uncommitted changes") {
+		t.Fatalf("code = %d, stderr = %q", code, errOut)
+	}
+	if _, err := os.Stat(filepath.Join(env.home, ".config", "omarchy", "themes", "tesseract")); !os.IsNotExist(err) {
+		t.Fatalf("an uncommitted theme was written: %v", err)
+	}
+}
+
+func TestApplyThemeRefusesACommitNotOnMain(t *testing.T) {
+	env := newEnv(t)
+	src := env.themeSource("0.8")
+	env.write(filepath.Join(src, "alacritty.toml"), "[window]\nopacity = 0.9\n")
+	env.git(src, "commit", "-qam", "ahead of main")
+
+	if code, _, errOut := env.run("apply", "theme", src); code == 0 || !strings.Contains(errOut, "not on origin/main") {
+		t.Fatalf("code = %d, stderr = %q", code, errOut)
+	}
+	if _, err := os.Stat(filepath.Join(env.home, ".config", "omarchy", "themes", "tesseract")); !os.IsNotExist(err) {
+		t.Fatalf("a theme ahead of main was written: %v", err)
 	}
 }
 

@@ -53,24 +53,6 @@ func TestRunRejectsRemovedBareCommands(t *testing.T) {
 	}
 }
 
-func TestRunKMConfigSeedsFile(t *testing.T) {
-	configHome := t.TempDir()
-	t.Setenv("XDG_CONFIG_HOME", configHome)
-	t.Setenv("EDITOR", "/usr/bin/true")
-	var out bytes.Buffer
-	var errOut bytes.Buffer
-
-	code := Run([]string{"km", "config"}, tmux.NewAPI(map[string]string{"HOME": t.TempDir()}), &out, &errOut)
-
-	if code != 0 {
-		t.Fatalf("unexpected code: %d stderr=%s", code, errOut.String())
-	}
-	target := filepath.Join(configHome, "km", "keyd.config")
-	if _, err := os.Stat(target); err != nil {
-		t.Fatalf("expected config: %v", err)
-	}
-}
-
 func TestRunInvokedAsKMPrintsTesseractVersion(t *testing.T) {
 	var out bytes.Buffer
 	var errOut bytes.Buffer
@@ -173,7 +155,7 @@ func TestHelpListsDesktopCommands(t *testing.T) {
 
 	Run([]string{"help"}, tmux.NewAPI(map[string]string{"HOME": t.TempDir()}), &out, &errOut)
 
-	for _, command := range []string{"tesseract set theme", "tesseract set font", "tesseract set background", "tesseract register bind", "tesseract register layer", "tesseract register plugin", "tesseract unregister bind", "tesseract unregister layer", "tesseract unregister plugin", "tesseract list desktop", "tesseract apply desktop", "tesseract apply theme", "tesseract snapshot desktop", "tesseract restore desktop"} {
+	for _, command := range []string{"tesseract set theme", "tesseract set font", "tesseract set background", "tesseract register plugin", "tesseract unregister plugin", "tesseract list desktop", "tesseract apply desktop", "tesseract apply theme", "tesseract snapshot desktop", "tesseract restore desktop"} {
 		if !strings.Contains(out.String(), command) {
 			t.Errorf("help is missing %q", command)
 		}
@@ -189,7 +171,7 @@ func TestHelpListsToolCommands(t *testing.T) {
 
 	Run([]string{"help"}, tmux.NewAPI(map[string]string{"HOME": t.TempDir()}), &out, &errOut)
 
-	for _, command := range []string{"tesseract tool list", "tesseract tool snapshot", "tesseract tool apply", "tesseract tool set grok vim", "tesseract tool set codex theme", "tesseract tool bind claude", "tesseract tool bind codex", "tesseract tool unbind claude", "tesseract tool unbind codex"} {
+	for _, command := range []string{"tesseract tool list", "tesseract tool snapshot", "tesseract tool apply", "tesseract tool set grok vim", "tesseract tool set codex theme", "tesseract tool bind codex", "tesseract tool unbind codex"} {
 		if !strings.Contains(out.String(), command) {
 			t.Errorf("help is missing %q", command)
 		}

@@ -38,7 +38,7 @@ const (
 )
 
 // agentSettings is every file tesseract tool writes.
-var agentSettings = []string{grokConfig, grokPager, claudeSettings, claudeKeys, codexConfig}
+var agentSettings = []string{grokConfig, grokPager, claudeSettings, codexConfig}
 
 // The harness holds the agent settings files read-only inside a sandbox and
 // tesseract tool writes them from outside. A Landlock sandbox stays open in a

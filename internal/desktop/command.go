@@ -9,11 +9,15 @@ import (
 	"github.com/ryangerardwilson/tesseract/internal/appdb"
 )
 
+// errHyprInGit answers register and unregister of a bind or layer rule.
+// ~/.config/hypr/tesseract.lua is a whole file tesseract owns, so its source
+// is hypr/tesseract.lua in the tesseract repo and install.sh installs it.
+const errHyprInGit = "Hyprland binds and layer rules live in hypr/tesseract.lua in the tesseract repo; " +
+	"edit it there, land it on origin/main, and install.sh installs it"
+
 // Usage lists the desktop command shapes.
 const Usage = "tesseract set theme <id> [--from <git-url>] | tesseract set font <name> | tesseract set background <path> | " +
-	"tesseract register bind <chord> <command...> | tesseract register layer <namespace> <rule...> | " +
-	"tesseract register plugin <id> <source> | " +
-	"tesseract unregister bind <chord> | tesseract unregister layer <namespace> | tesseract unregister plugin <id> | " +
+	"tesseract register plugin <id> <source> | tesseract unregister plugin <id> | " +
 	"tesseract list desktop | tesseract apply desktop | tesseract apply theme [<dir>] | tesseract snapshot desktop | tesseract restore desktop"
 
 // IsCommand reports whether argv is a desktop command Run handles. None
@@ -92,71 +96,29 @@ func list(out io.Writer) error {
 	return nil
 }
 
-// register writes a bind or layer row. The live Hyprland files do not change
-// until apply desktop.
+// register writes a plugin row. A bind or layer rule is refused: its
+// source is hypr/tesseract.lua in git.
 func register(kind, key string, rest []string, out io.Writer, errOut io.Writer) error {
 	if strings.TrimSpace(key) == "" || strings.ContainsAny(key, "\r\n") {
 		return usageError()
 	}
-	if kind == "plugin" {
-		return registerPlugin(key, rest, out, errOut)
-	}
-	var value string
 	switch kind {
-	case "bind":
-		if len(rest) == 0 {
-			return usageError()
-		}
-		value = strings.Join(rest, " ")
-	case "layer":
-		if _, err := parseRule(rest); err != nil {
-			return err
-		}
-		value = strings.Join(rest, " ")
-	default:
-		return usageError()
+	case "plugin":
+		return registerPlugin(key, rest, out, errOut)
+	case "bind", "layer":
+		return fmt.Errorf("register %s: %s", kind, errHyprInGit)
 	}
-	store, err := Open()
-	if err != nil {
-		return err
-	}
-	statement := "INSERT INTO hypr_override (kind, key, value) VALUES (" + appdb.Quote(kind) + ", " + appdb.Quote(key) + ", " +
-		appdb.Quote(value) + ") ON CONFLICT(kind, key) DO UPDATE SET value = excluded.value"
-	if err := store.write([]string{statement}, errOut); err != nil {
-		return err
-	}
-	fmt.Fprintf(out, "registered %s %s; tesseract apply desktop renders it\n", kind, key)
-	return nil
+	return usageError()
 }
 
 func unregister(kind, key string, out io.Writer, errOut io.Writer) error {
-	if kind == "plugin" {
+	switch kind {
+	case "plugin":
 		return unregisterPlugin(key, out, errOut)
+	case "bind", "layer":
+		return fmt.Errorf("unregister %s: %s", kind, errHyprInGit)
 	}
-	if kind != "bind" && kind != "layer" {
-		return usageError()
-	}
-	store, err := Open()
-	if err != nil {
-		return err
-	}
-	record, err := store.Load()
-	if err != nil {
-		return err
-	}
-	found := false
-	for _, row := range record.Overrides {
-		found = found || (row.Kind == kind && row.Key == key)
-	}
-	if !found {
-		return fmt.Errorf("the record has no %s %s", kind, key)
-	}
-	statement := "DELETE FROM hypr_override WHERE kind = " + appdb.Quote(kind) + " AND key = " + appdb.Quote(key)
-	if err := store.write([]string{statement}, errOut); err != nil {
-		return err
-	}
-	fmt.Fprintf(out, "unregistered %s %s; tesseract apply desktop removes it\n", kind, key)
-	return nil
+	return usageError()
 }
 
 // registerPlugin writes the plugin's id and source, a git URL or a local

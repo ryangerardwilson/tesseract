@@ -131,33 +131,3 @@ func jsonString(s string) string {
 	_ = enc.Encode(s)
 	return strings.TrimSuffix(b.String(), "\n")
 }
-
-// orderedStrings decodes a JSON object of strings or nulls in file order. A
-// null is kept as the JSON text null.
-func orderedStrings(raw json.RawMessage) ([][2]string, error) {
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	if tok, err := dec.Token(); err != nil || tok != json.Delim('{') {
-		return nil, fmt.Errorf("bindings is not an object")
-	}
-	var out [][2]string
-	for dec.More() {
-		tok, err := dec.Token()
-		if err != nil {
-			return nil, err
-		}
-		key, _ := tok.(string)
-		var value json.RawMessage
-		if err := dec.Decode(&value); err != nil {
-			return nil, err
-		}
-		if string(value) != "null" {
-			var s string
-			if err := json.Unmarshal(value, &s); err != nil {
-				return nil, fmt.Errorf("binding %q is not a string or null", key)
-			}
-			value = json.RawMessage(jsonString(s))
-		}
-		out = append(out, [2]string{key, string(value)})
-	}
-	return out, nil
-}

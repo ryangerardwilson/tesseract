@@ -84,7 +84,7 @@ var applySteps = []step{
 }
 
 // applyDesktop opens the record before it touches anything, so a record it
-// cannot read leaves tesseract.lua as it is. Every step runs; a failed step
+// cannot read leaves hyprland.lua as it is. Every step runs; a failed step
 // is reported and fails the command.
 func applyDesktop(out io.Writer, errOut io.Writer) error {
 	store, err := Open()

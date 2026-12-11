@@ -1,0 +1,22 @@
+{
+  "$schema": "https://www.schemastore.org/claude-code-keybindings.json",
+  "$docs": "https://code.claude.com/docs/en/keybindings",
+  "bindings": [
+    {
+      "context": "Global",
+      "bindings": {
+        "ctrl+q": "app:exit",
+        "ctrl+o": null,
+        "tab": "app:toggleTranscript"
+      }
+    },
+    {
+      "context": "Transcript",
+      "bindings": {
+        "space": "transcript:exit",
+        "ctrl+k": "scroll:lineUp",
+        "\n": "scroll:lineDown"
+      }
+    }
+  ]
+}

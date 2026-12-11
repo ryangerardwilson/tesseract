@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"slices"
 	"sort"
+
+	"github.com/ryangerardwilson/tesseract/internal/gitgate"
 )
 
 // themeName is the Omarchy theme tesseract ships.
@@ -37,11 +39,16 @@ func currentTheme() string {
 // ones omarchy theme set generates, are left as they are. It does not run
 // install.sh or omarchy theme set. A background on screen that is a file
 // of the current copy is reloaded with background setInstant, since
-// background set of the same path does nothing.
+// background set of the same path does nothing. src must sit in a git
+// worktree whose HEAD is an ancestor of origin/main and whose copy of src is
+// clean; a copied directory with no git metadata is refused.
 func applyThemeDir(src string, out io.Writer, errOut io.Writer) error {
 	files, err := themeFiles(src)
 	if err != nil {
 		return err
+	}
+	if _, err := gitgate.Check(src, "."); err != nil {
+		return fmt.Errorf("apply theme: %w", err)
 	}
 	release, err := acquireLock()
 	if err != nil {
