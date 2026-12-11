@@ -16,7 +16,7 @@ text = "#000000"
 cursor = "#ffffff"
 
 [colors.search.matches]
-foreground = "#000000"
+foreground = "#ffffff"
 background = "#e6e6e6"
 
 [colors.search.focused_match]
@@ -29,7 +29,7 @@ background = "#2e2e2e"
 
 [colors.selection]
 text = "#000000"
-background = "#e6e6e6"
+background = "#ffffff"
 
 [colors.normal]
 black = "#ffffff"
