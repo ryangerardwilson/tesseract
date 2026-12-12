@@ -171,9 +171,10 @@ features:
 
   where an agent start lands: the pane's session, its managed kind (work, root, or -), and
   the pane's pid; stamp a pane of a managed session that has no peer; make a detached
-  managed work session named from a directory (next free name, never root) and run the
+  managed work session named from a directory (next free name, never root; a recorded
+  name whose session is gone and will not be restored is taken again) and run the
   command in its pane, or become its tmux client with --attach. c3po claude, codex, and
-  grok use these, so a bare agent name always runs in a managed session
+  grok resolve and stamp, so a bare agent name in tmux runs in a managed session
   # resolve session <pane-id> | stamp pane <pane-id> | start session <dir> [--attach] [--env NAME=VALUE]... -- <command...>
   tesseract resolve session %5
   tesseract stamp pane %5

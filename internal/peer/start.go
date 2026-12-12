@@ -6,10 +6,12 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
 
+	"github.com/ryangerardwilson/tesseract/internal/snapshot"
 	"github.com/ryangerardwilson/tesseract/internal/tmux"
 )
 
@@ -139,8 +141,16 @@ func sessionBase(dir string) string {
 
 // freeName is the first of base, base-2, base-3, ... that is a valid
 // managed name, never root or index, and neither a live session nor a
-// managed record.
+// record that still holds its name. Records first follow sessions renamed
+// in tmux. A record holds its name while that session is live or the saved
+// snapshot will bring it back; the root record always does. A work record
+// with neither is stale: freeName removes it and takes the name.
 func freeName(api *tmux.API, dir string) (string, error) {
+	if err := syncNames(api); err != nil {
+		return "", err
+	}
+	var saved []string
+	loaded := false
 	base := sessionBase(dir)
 	for n := 1; n < 1000; n++ {
 		name := base
@@ -150,11 +160,26 @@ func freeName(api *tmux.API, dir string) (string, error) {
 		if ValidName(name) != nil || api.HasSession(name) {
 			continue
 		}
-		if _, recorded, err := lookup(name); err != nil {
+		m, recorded, err := lookup(name)
+		if err != nil {
 			return "", err
-		} else if !recorded {
+		}
+		if !recorded {
 			return name, nil
 		}
+		if !loaded {
+			if saved, err = snapshot.SavedSessionOrder(api.Env["HOME"]); err != nil {
+				return "", err
+			}
+			loaded = true
+		}
+		if m.Kind != "work" || slices.Contains(saved, name) {
+			continue
+		}
+		if err := forget(name); err != nil {
+			return "", err
+		}
+		return name, nil
 	}
 	return "", fmt.Errorf("no free session name for %s", dir)
 }

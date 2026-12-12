@@ -39,7 +39,7 @@ func TestPackagesImportOnlyWhatTheirRuleAllows(t *testing.T) {
 		"internal/musica/session":    nil,
 		"internal/musica/store":      nil,
 		"internal/musica/visualizer": nil,
-		"internal/peer":              {"internal/appdb", "internal/tmux"},
+		"internal/peer":              {"internal/appdb", "internal/snapshot", "internal/tmux"},
 		"internal/quickshell":        {"internal/assets", "internal/snapshot", "internal/tmux"},
 		"internal/reboot":            {"internal/appdb", "internal/snapshot", "internal/tmux"},
 		"internal/snapshot":          {"internal/appdb", "internal/tmux"},

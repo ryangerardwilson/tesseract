@@ -100,6 +100,20 @@ func list() ([]Managed, error) {
 	return rows, err
 }
 
+// forget removes the work record for name, so a new session can take the
+// name. The root record is never removed.
+func forget(name string) error {
+	path, err := openDB()
+	if err != nil {
+		return err
+	}
+	if err := appdb.Exec(path, "DELETE FROM managed_session WHERE kind = 'work' AND name = "+appdb.Quote(name)); err != nil {
+		return err
+	}
+	_ = appdb.PublishObject(path, databaseName)
+	return nil
+}
+
 // rename moves a record to a new name, keeping its id.
 func rename(from, to string) error {
 	path, err := openDB()

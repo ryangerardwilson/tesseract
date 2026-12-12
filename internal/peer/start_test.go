@@ -6,6 +6,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/ryangerardwilson/tesseract/internal/snapshot"
+	"github.com/ryangerardwilson/tesseract/internal/tmux"
 )
 
 // firstPane is the id of the session's leftmost pane.
@@ -124,6 +127,87 @@ func TestStartSessionMakesAManagedSession(t *testing.T) {
 		if _, code := cli(t, api, bad...); code == 0 {
 			t.Errorf("%q was accepted", bad)
 		}
+	}
+}
+
+// startIn runs start session for a directory named base under parent and
+// returns the session name it printed.
+func startIn(t *testing.T, api *tmux.API, parent, base string) string {
+	t.Helper()
+	dir := filepath.Join(parent, base)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	out, code := cli(t, api, "start", "session", dir, "--", "sleep", "30")
+	if code != 0 {
+		t.Fatalf("start %s: %d %q", base, code, out)
+	}
+	return strings.Split(out, "\t")[0]
+}
+
+// recordID is the id of name's managed record, or "" when it has none.
+func recordID(t *testing.T, name string) string {
+	t.Helper()
+	m, ok, err := lookup(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !ok {
+		return ""
+	}
+	return m.ID
+}
+
+// A recorded name whose tmux session is gone is taken again, with a new
+// record in place of the stale row; a live session still holds its name.
+func TestStartSessionReclaimsADeadName(t *testing.T) {
+	api := privateServer(t)
+	parent := t.TempDir()
+	if got := startIn(t, api, parent, "abc"); got != "abc" {
+		t.Fatalf("first start %q", got)
+	}
+	if got := startIn(t, api, parent, "abc"); got != "abc-2" {
+		t.Fatalf("a live session gave up its name: %q", got)
+	}
+	old, kept := recordID(t, "abc"), recordID(t, "abc-2")
+	mustTmux(t, api, "kill-session", "-t", "=abc")
+	if got := startIn(t, api, parent, "abc"); got != "abc" {
+		t.Fatalf("the dead name was not taken again: %q", got)
+	}
+	if now := recordID(t, "abc"); now == "" || now == old {
+		t.Fatalf("abc record %q, was %q", now, old)
+	}
+	if !isManaged(api, "abc") || recordID(t, "abc-2") != kept {
+		t.Fatal("the new abc is not managed, or abc-2 lost its record")
+	}
+}
+
+// A name the saved snapshot will bring back keeps its record, the root
+// record is never removed, and a session renamed in tmux takes its record
+// along, so its old name is free.
+func TestStartSessionKeepsNamesThatRestoreAndRootHold(t *testing.T) {
+	api := privateServer(t)
+	parent := t.TempDir()
+	startIn(t, api, parent, "keep")
+	if _, err := snapshot.WriteRuntimeSnapshot(api, nil); err != nil {
+		t.Fatal(err)
+	}
+	kept := recordID(t, "keep")
+	mustTmux(t, api, "kill-session", "-t", "=keep")
+	if got := startIn(t, api, parent, "keep"); got != "keep-2" || recordID(t, "keep") != kept {
+		t.Fatalf("a name restore brings back was taken: %q", got)
+	}
+	cli(t, api, "ensure", "root")
+	root := recordID(t, "root")
+	mustTmux(t, api, "kill-session", "-t", "=root")
+	if got := startIn(t, api, parent, "root"); got != "root-2" || root == "" || recordID(t, "root") != root {
+		t.Fatalf("root: %q, record %q was %q", got, recordID(t, "root"), root)
+	}
+	startIn(t, api, parent, "ren")
+	moved := recordID(t, "ren")
+	mustTmux(t, api, "rename-session", "-t", "=ren", "ren-x")
+	if got := startIn(t, api, parent, "ren"); got != "ren" || recordID(t, "ren-x") != moved {
+		t.Fatalf("renamed: %q, ren-x record %q, was %q", got, recordID(t, "ren-x"), moved)
 	}
 }
 

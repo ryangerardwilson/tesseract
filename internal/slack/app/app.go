@@ -541,7 +541,11 @@ func classify(ctx context.Context, deps Deps, acct account, userID string, msgs 
 	if err := os.WriteFile(promptPath, []byte(prompt), 0o600); err != nil {
 		return classification{}, err
 	}
-	cmd := exec.CommandContext(ctx, deps.Grok, grokArgs(promptPath, deps.StateDir, deps.Model)...)
+	bin, err := grokBinary(deps.Grok, os.Getenv("PATH"))
+	if err != nil {
+		return classification{}, fmt.Errorf("grok: %w", err)
+	}
+	cmd := exec.CommandContext(ctx, bin, grokArgs(promptPath, deps.StateDir, deps.Model)...)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
